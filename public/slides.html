@@ -165,12 +165,15 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
       <div class="hint">Вставится в выбранный слайд, а без выбранного — отдельным слайдом с видео. MP4 и WebM играют в слайде; YouTube и Vimeo — карточка со ссылкой (в PowerPoint — онлайн-видео).</div>
     </div>
     <div class="pane" id="p-lib" hidden>
-      <div class="hint">Готовые колоды, палитры, шрифты и схемы. Палитра с шрифтом задают вид, любая схема добавляет слайд в том же стиле — всё сочетается. ИИ по умолчанию собирает презентацию отсюда, а свою вёрстку делает, только если в библиотеке нет подходящего.</div>
+      <div class="hint">Готовые колоды, палитры, шрифты, схемы и элементы: фигуры, узоры-картинки и видео. Фигуры и узоры добавляются поверх выбранного слайда (их можно сдвинуть или удалить как блок), видео — отдельным слайдом. ИИ по умолчанию собирает презентацию отсюда, а свою вёрстку делает, только если в библиотеке нет подходящего.</div>
       <input id="libq" placeholder="Поиск: название или смысл">
       <div class="lbl" style="margin-top:12px">Готовые колоды</div><div id="lib-sets" class="lib-list"></div>
       <div class="lbl">Палитры</div><div id="lib-pals" class="lib-pals"></div>
       <div class="lbl">Шрифты</div><div id="lib-fonts" class="lib-fonts"></div>
       <div class="lbl">Схемы слайдов</div><div id="lib-schemes" class="lib-list"></div>
+      <div class="lbl">Фигуры и формы</div><div id="lib-shapes" class="lib-list"></div>
+      <div class="lbl">Узоры и картинки</div><div id="lib-art" class="lib-list"></div>
+      <div class="lbl">Видео</div><div id="lib-video" class="lib-list"></div>
     </div>
     <div class="pane" id="p-ses" hidden>
       <div class="hint">История сессий хранится в этом браузере. Текущая сессия сохраняется после «Готово» ИИ и кнопкой «Сохранить сейчас»; из истории её можно открыть или удалить.</div>
@@ -207,6 +210,8 @@ LIBRARY FIRST. The library has ready decks (complete presentations), slide schem
 Default flow: list_library(query) -> the fitting decks/schemes/palettes/fonts with exact ids (never invent ids);
 set_palette(id) + set_font(id) -> the look of all slides; use_deck(id) -> ready presentation; or add_scheme(id) x3-6 -> slides in the same look.
 Fill a deck/scheme with the user's facts: patch_slide or set_slide on those slides is normal work.
+Shapes, decorative patterns/pictures and video also come from the library: list_library -> add_block(id, n, url).
+Draw your own shapes/SVG only after custom_build(reason).
 Build slides by hand (set_theme / set_slide from scratch) ONLY when the library does not cover the request; then call custom_build(reason)
 with what exactly is missing, and only after that write your own theme and slides. Without that the tools refuse.
 Edits: patch_slide(n, find, replace) - replace ALL occurrences of an exact string in slide n (n=0 patches the theme CSS); delete_slide(n).
@@ -234,13 +239,15 @@ TOOLS.push(fn('add_scheme','Add one library slide scheme as a new slide in the c
 TOOLS.push(fn('set_palette','Set the palette (colors) for all slides from the library',{id:S}));
 TOOLS.push(fn('set_font','Set the heading and body fonts for all slides from the library',{id:S}));
 TOOLS.push(fn('custom_build','Only when the library does not cover the request: say what exactly is missing, then write slides by hand',{reason:S}));
+TOOLS.push({type:'function',function:{name:'add_block',description:'Add a library shape/pattern to slide n (appended as a movable layer; n=0 or omitted = selected/last), or a video block as a new slide (needs url: MP4, YouTube, Vimeo)',parameters:{type:'object',properties:{id:{type:'string'},n:{type:'integer'},url:{type:'string'}},required:['id']}}});
 
 let slides=[],theme='',shown=[],mainKey='',sel=-1,pinned=false,msgs=[],ctl=null,stopped=false,lt=0,libUsed=false,customWhy='';
 const NO_LIB='Library first: call list_library, then set_palette/set_font and use_deck (or add_scheme x3-6). If the library does not fit the request, call custom_build(reason) and then set_theme/set_slide.';
 function libCatalog(){const d=SETS.map(s=>`«${s.name}»=${s.id} (${s.slides.length} сл.)`).join(', ');
   const c=SCHEMES.map(s=>`«${s.name}»=${s.id}`).join(', ');
   const p=PALS.map(x=>`«${x.name}»=${x.id}`).join(', '),f=FONTS.map(x=>`«${x.name}»=${x.id}`).join(', ');
-  return '\n[Библиотека — по умолчанию собери презентацию из неё; id бери только отсюда:\nКолоды: '+d+'\nСхемы: '+c+'\nПалитры: '+p+'\nШрифты: '+f+']'}
+  const b=BLOCKS.map(x=>'«'+x.name+'»='+x.id+(x.g==='video'?' (видео, нужен url)':'')).join(', ');
+  return '\n[Библиотека — по умолчанию собери презентацию из неё; id бери только отсюда:\nКолоды: '+d+'\nСхемы: '+c+'\nПалитры: '+p+'\nШрифты: '+f+'\nФигуры, узоры и видео: '+b+']'}
 const clean=h=>h.replace(/<script/gi,'<!--').replace(/<\/script>/gi,'-->').replace(/\son\w+\s*=/gi,' data-x=');
 const pageHtml=s=>resolve(`<!doctype html><meta charset=utf-8><style>${BASE_CSS}${theme}${lookCSS()}</style><div class=slide>${s}</div>`);
 const log=t=>{$('log').textContent+=t+'\n';$('log').scrollTop=1e9};
@@ -330,7 +337,8 @@ async function loop(){let retries=0;
             const C=SCHEMES.filter(s=>hit(s.name,s.hint)).map(s=>`схема «${s.name}» id:${s.id} — ${s.hint}`).join('\n');
             const P=PALS.filter(p=>hit(p.name)).map(p=>`палитра «${p.name}» id:${p.id}`).join('\n');
             const F=FONTS.filter(f=>hit(f.name)).map(f=>`шрифт «${f.name}» id:${f.id}`).join('\n');
-            res='Колоды:\n'+(D||'нет')+'\nСхемы:\n'+(C||'нет')+'\nПалитры:\n'+(P||'нет')+'\nШрифты:\n'+(F||'нет');
+            const K=BLOCKS.filter(b=>hit(b.name,b.hint)).map(b=>`блок «${b.name}» id:${b.id} — ${b.hint}${b.g==='video'?', нужен url':''}`).join('\n');
+            res='Колоды:\n'+(D||'нет')+'\nСхемы:\n'+(C||'нет')+'\nПалитры:\n'+(P||'нет')+'\nШрифты:\n'+(F||'нет')+'\nФигуры, узоры и видео:\n'+(K||'нет');
             log('Библиотека: '+(a.query||'всё'));break}
           case'use_deck':{const d=SETS.find(x=>x.id===a.id);if(!d){res='unknown deck id: '+a.id+'. Use list_library ids.';break}
             if(slides.length)saveSession();sesId=null;
@@ -341,6 +349,13 @@ async function loop(){let retries=0;
             pal=p.id;refreshLook();res='ok: '+p.name;log('Палитра: '+p.name);break}
           case'set_font':{const f=FONTS.find(x=>x.id===a.id);if(!f){res='unknown font id: '+a.id+'. Use list_library ids.';break}
             font=f.id;refreshLook();res='ok: '+f.name;log('Шрифт: '+f.name);break}
+          case'add_block':{const b=BLOCKS.find(x=>x.id===a.id);if(!b){res='unknown block id: '+a.id+'. Use list_library ids.';break}
+            if(b.g==='video'){const u=String(a.url||'').trim();if(!u){res='this video block needs url (MP4, YouTube or Vimeo)';break}
+              slides.push(clean(b.make(u)));sel=slides.length-1;pinned=true;libUsed=true;render();res='ok';log('Видео-слайд: '+b.name);break}
+            const at=a.n?Math.min(+a.n-1,slides.length-1):(slides.length?Math.max(sel,0):-1);
+            if(at<0||slides[at]==null){res='add a slide first (use_deck/set_slide) or pass n';break}
+            slides[at]=clean(slides[at]+b.html);dirty.add(at);sel=at;pinned=true;libUsed=true;render();
+            res='ok';log('Блок «'+b.name+'» на слайде '+(at+1));break}
           case'custom_build':{const w=String(a.reason||'').trim();if(w.length<12){res='reason is too short: say exactly what the library does not cover';break}
             customWhy=w;libUsed=true;res='ok: library gap recorded';log('Своя вёрстка: '+w.slice(0,200));break}
           case'check':{status('Проверяет вёрстку…');const [bad,rep]=await runCheck();res=rep;log('Проверка вёрстки: проблем '+bad);break}
@@ -1062,7 +1077,46 @@ function renderLib(){
     b.onclick=()=>{font=f.id;refreshLook();log('Шрифт: '+f.name)};return b}));
   const sch=$('lib-schemes');sch.replaceChildren(...SCHEMES.filter(s=>hit(s.name,s.hint)).map(s=>{const b=document.createElement('button');
     b.className='lib-btn';b.innerHTML=`<span>+ ${s.name}</span><small>${s.hint}</small>`;b.onclick=()=>addScheme(s.id);return b}));
+  const blk=(g,el)=>{if(!el)return;el.replaceChildren(...BLOCKS.filter(b=>b.g===g&&hit(b.name,b.hint)).map(b=>{const btn=document.createElement('button');
+    btn.className='lib-btn';btn.innerHTML=`<span>${b.g==='video'?'▶ ':'+ '}${b.name}</span><small>${b.hint}</small>`;
+    btn.onclick=()=>insertBlockUI(b.id);return btn}))};
+  blk('shape',$('lib-shapes'));blk('art',$('lib-art'));blk('video',$('lib-video'));
 }
+/* ===== v13: каталог элементов — фигуры, узоры, картинки, видео ===== */
+const shape=(css,inner='')=>`<div style="position:absolute;z-index:1;${css}">${inner}</div>`;
+const artSVG=p=>`<svg viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="var(--p-ac)" stroke-width="2" opacity=".14" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0">${p}</svg>`;
+const BLOCKS=[
+ {id:'glow',g:'shape',name:'Круг-акцент',hint:'мягкое пятно сверху справа',html:shape('right:-140px;top:-160px;width:540px;height:540px;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--p-ac2),transparent 68%);opacity:.4')},
+ {id:'ring',g:'shape',name:'Кольцо',hint:'тонкий круг слева снизу',html:shape('left:-170px;bottom:-210px;width:520px;height:520px;border-radius:50%;border:3px solid var(--p-ac);opacity:.28')},
+ {id:'band',g:'shape',name:'Диагональ',hint:'цветная полоса справа',html:shape('right:-90px;top:-10%;width:240px;height:120%;background:linear-gradient(180deg,var(--p-ac),var(--p-ac2));opacity:.16;transform:rotate(8deg)')},
+ {id:'wave',g:'shape',name:'Волна',hint:'плавная волна по низу',html:shape('left:0;right:0;bottom:0;height:220px','<svg viewBox="0 0 1280 220" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%"><path d="M0 120 C220 40 420 200 640 120 C860 40 1060 200 1280 120 L1280 220 L0 220Z" fill="var(--p-ac)" opacity=".18"/></svg>')},
+ {id:'dots',g:'shape',name:'Сетка точек',hint:'точки в правом сверху',html:shape('right:56px;top:52px;width:220px;height:200px;background-image:radial-gradient(var(--p-ac) 2px,transparent 2px);background-size:20px 20px;opacity:.35')},
+ {id:'blob',g:'shape',name:'Блоб',hint:'органическая форма',html:shape('right:-120px;bottom:-140px;width:520px;height:520px','<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%"><path d="M70 8 C120 -6 175 34 188 80 C200 126 168 190 112 194 C56 198 6 158 2 106 C-2 54 20 22 70 8Z" fill="var(--p-ac2)" opacity=".3"/></svg>')},
+ {id:'arrow',g:'shape',name:'Стрелка',hint:'рост вправо',html:shape('right:70px;bottom:64px;width:260px;height:120px','<svg viewBox="0 0 260 120" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="var(--p-ac)" stroke-width="5" stroke-linecap="round" style="width:100%;height:100%"><path d="M10 110 C90 110 120 20 230 24"/><path d="M196 6 L236 23 L204 50"/></svg>')},
+ {id:'ribbon',g:'shape',name:'Лента',hint:'полоса слева сверху',html:shape('left:-24px;top:96px;width:44%;height:52px;background:linear-gradient(90deg,var(--p-ac),transparent);opacity:.22;border-radius:0 999px 999px 0')},
+ {id:'grid',g:'shape',name:'Сетка линий',hint:'тонкая сетка на фоне',html:shape('inset:0;background-image:linear-gradient(var(--p-line) 1px,transparent 1px),linear-gradient(90deg,var(--p-line) 1px,transparent 1px);background-size:84px 84px;opacity:.28')},
+ {id:'arch',g:'shape',name:'Арка',hint:'арка справа снизу',html:shape('right:64px;bottom:0;width:300px;height:380px;border-radius:150px 150px 0 0;background:linear-gradient(180deg,var(--p-ac),transparent);opacity:.28')},
+ {id:'frame',g:'shape',name:'Рамка',hint:'тонкая рамка по краю',html:shape('inset:26px;border:2px solid var(--p-line);border-radius:6px')},
+ {id:'divider',g:'shape',name:'Разделитель',hint:'короткая линия снизу',html:shape('left:64px;bottom:88px;width:150px;height:6px;border-radius:99px;background:var(--p-ac);opacity:.9')},
+ {id:'mountains',g:'art',name:'Горы',hint:'фоновая линия-пейзаж',html:artSVG('<path d="M0 640 L250 330 L420 500 L640 210 L860 480 L1040 300 L1280 590"/><path d="M0 700 L300 500 L520 620 L760 450 L980 640 L1280 490"/><circle cx="1040" cy="150" r="64"/>')},
+ {id:'city',g:'art',name:'Город',hint:'силуэт города',html:artSVG('<path d="M0 720 L0 560 L90 560 L90 500 L160 500 L160 560 L230 560 L230 440 L320 440 L320 560 L400 560 L400 380 L500 380 L500 560 L580 560 L580 470 L670 470 L670 560 L750 560 L750 420 L860 420 L860 560 L940 560 L940 480 L1030 480 L1030 560 L1110 560 L1110 520 L1200 520 L1200 560 L1280 560 L1280 720"/>')},
+ {id:'chart',g:'art',name:'График',hint:'линия роста и точки',html:artSVG('<path d="M60 620 L200 540 L340 570 L480 430 L620 470 L760 320 L900 350 L1040 210 L1180 170"/><circle cx="480" cy="430" r="12"/><circle cx="760" cy="320" r="12"/><circle cx="1040" cy="210" r="12"/>')},
+ {id:'network',g:'art',name:'Сеть',hint:'узлы и связи',html:artSVG('<path d="M180 200 L520 140 L860 260 L1120 180 M180 200 L360 460 L760 520 L1120 430 M520 140 L760 520 M860 260 L360 460 M860 260 L1120 430"/><circle cx="180" cy="200" r="16"/><circle cx="520" cy="140" r="16"/><circle cx="860" cy="260" r="16"/><circle cx="1120" cy="180" r="16"/><circle cx="360" cy="460" r="16"/><circle cx="760" cy="520" r="16"/><circle cx="1120" cy="430" r="16"/>')},
+ {id:'target',g:'art',name:'Мишень',hint:'цель и результат',html:artSVG('<circle cx="980" cy="240" r="200"/><circle cx="980" cy="240" r="130"/><circle cx="980" cy="240" r="62"/><path d="M980 240 L1260 660"/>')},
+ {id:'idea',g:'art',name:'Идея',hint:'лампочка',html:artSVG('<path d="M640 190 C540 190 470 265 470 360 C470 430 510 470 540 510 L540 560 L740 560 L740 510 C770 470 810 430 810 360 C810 265 740 190 640 190Z"/><path d="M560 600 L720 600 M580 640 L700 640"/>')},
+ {id:'waves',g:'art',name:'Волны линий',hint:'спокойный фон',html:artSVG('<path d="M0 180 C200 100 350 260 560 180 C770 100 900 260 1100 180 C1180 150 1230 160 1280 180"/><path d="M0 400 C200 320 350 480 560 400 C770 320 900 480 1100 400 C1180 370 1230 380 1280 400"/><path d="M0 620 C200 540 350 700 560 620 C770 540 900 700 1100 620 C1180 590 1230 600 1280 620"/>')},
+ {id:'globe',g:'art',name:'Глобус',hint:'мир и охват',html:artSVG('<circle cx="640" cy="400" r="250"/><ellipse cx="640" cy="400" rx="110" ry="250"/><path d="M400 320 Q640 380 880 320 M400 480 Q640 540 880 480"/>')},
+ {id:'video',g:'video',name:'Плеер и текст',hint:'видео и пояснение',make:u=>videoSlide(u)},
+ {id:'vfull',g:'video',name:'Видео во весь слайд',hint:'ролик на фоне, заголовок поверх',make:u=>`<div class="look" style="padding:0;background:#05070f">${videoAdd(u,'position:absolute;inset:0;width:100%;height:100%;border-radius:0;')}<div style="position:absolute;left:56px;bottom:48px;right:56px;z-index:2;color:#fff;font:800 46px/1.1 var(--p-head);text-shadow:0 4px 30px #000b">Заголовок поверх видео</div></div>`},
+ {id:'vsplit',g:'video',name:'Видео и тезисы',hint:'плеер и три пункта',make:u=>`<div class="look"><div class="kick">Видео</div><div class="vid"><div class="frame" style="width:520px;height:293px">${videoAdd(u,'position:absolute;inset:0;width:100%;height:100%;border-radius:0;')}</div><div class="col"><h2 class="mid">Что смотрим</h2><ul class="bul"><li>Первый тезис к видео</li><li>Второй тезис</li><li>Третий тезис</li></ul></div></div></div>`},
+ {id:'vquote',g:'video',name:'Видео и цитата',hint:'цитата сверху, ролик снизу',make:u=>`<div class="look"><p class="quote">«Короткая цитата к видео на весь экран»</p><div style="position:relative;width:100%;height:280px;border-radius:16px;overflow:hidden;background:#05070f">${videoAdd(u,'position:absolute;inset:0;width:100%;height:100%;border-radius:0;')}</div></div>`}
+];
+function insertBlockUI(id){const b=BLOCKS.find(x=>x.id===id);if(!b)return;
+  if(b.g==='video'){const u=prompt('Ссылка на видео: MP4, YouTube или Vimeo');if(!u||!u.trim())return;
+    slides.push(clean(b.make(u.trim())));sel=slides.length-1}
+  else{if(!slides.length){slides.push(clean('<div class="look"><h2 class="mid">Заголовок</h2><p class="lead">Подзаголовок слайда</p></div>'));sel=0}
+    else if(sel<0)sel=slides.length-1;slides[sel]=clean(slides[sel]+b.html)}
+  pinned=true;render();log('Добавлено: '+b.name+(b.g==='video'?' — новый слайд':' — поверх слайда '+(sel+1)))}
 /* ===== v12: источники — ссылки, PDF и Word читаются в браузере ===== */
 let srcs=[];
 const SRC_MAX=7000;
