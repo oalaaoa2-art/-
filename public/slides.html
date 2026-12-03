@@ -85,6 +85,8 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
 .comp{padding:12px;border-top:1px solid var(--line)}
 .comp textarea{resize:none;min-height:84px}
 .comp .row{display:flex;gap:8px;margin-top:10px;align-items:center}
+.pane .row{display:flex;gap:8px;margin-top:8px;align-items:center}
+.pane .row input{flex:1;min-width:0}
 .lib-list{display:flex;flex-direction:column;gap:6px;margin:0 0 16px}
 .lib-btn{display:flex;align-items:baseline;justify-content:space-between;gap:10px;width:100%;text-align:left;background:var(--panel2);color:var(--tx);border:1px solid var(--line);box-shadow:none;padding:9px 11px;border-radius:10px;font-weight:600;font-size:13px}
 .lib-btn:hover:not(:disabled){border-color:var(--ac)}
@@ -152,9 +154,13 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
     <div class="pane" id="p-im" hidden>
       <div class="hint">Загрузите фото или ZIP — ИИ получит их описания. Клик по картинке вставляет её в слайд, подпись можно править.</div>
       <div id="assets"></div>
+      <div class="lbl" style="margin-top:14px">Видео на слайд</div>
+      <div class="row"><input id="vidurl" placeholder="MP4, WebM, YouTube или Vimeo"><button class="g" id="vidadd">Вставить</button></div>
+      <div class="hint">Вставится в выбранный слайд, а без выбранного — отдельным слайдом с видео. MP4 и WebM играют в слайде; YouTube и Vimeo — карточка со ссылкой (в PowerPoint — онлайн-видео).</div>
     </div>
     <div class="pane" id="p-lib" hidden>
       <div class="hint">Готовые колоды, палитры, шрифты и схемы. Палитра с шрифтом задают вид, любая схема добавляет слайд в том же стиле — всё сочетается.</div>
+      <input id="libq" placeholder="Поиск: название или смысл">
       <div class="lbl" style="margin-top:12px">Готовые колоды</div><div id="lib-sets" class="lib-list"></div>
       <div class="lbl">Палитры</div><div id="lib-pals" class="lib-pals"></div>
       <div class="lbl">Шрифты</div><div id="lib-fonts" class="lib-fonts"></div>
@@ -388,6 +394,20 @@ function domToSlide(doc,pptx){
   const walk=(e,isRoot)=>{
     const c=dv.getComputedStyle(e);
     if(c.display==='none'||c.visibility==='hidden'||N(c.opacity)<.03)return;
+    const vlink=e.getAttribute&&e.getAttribute('data-video');
+    if(vlink){const r=e.getBoundingClientRect();
+      if(r.width<1||r.height<1)return;
+      const o={x:I(r.left),y:I(r.top),w:I(r.width),h:I(r.height)};
+      try{s.addMedia({type:'online',link:vlink,...o});return}catch(e3){log('Онлайн-видео в PowerPoint не вставилось: '+vlink.slice(0,60))}}
+    if(e.tagName==='VIDEO'){const r=e.getBoundingClientRect(),src=e.getAttribute('src')||'',poster=e.getAttribute('poster')||'';
+      if(r.width<1||r.height<1)return;
+      const o={x:I(r.left),y:I(r.top),w:I(r.width),h:I(r.height)};
+      if(/youtu\.be|youtube\.com|vimeo\.com/.test(src)){
+        try{s.addMedia({type:'online',link:src,...o});return}catch(e2){log('Онлайн-видео в PowerPoint не вставилось, оставляю ссылку')}}
+      if(/^data:image/.test(poster))s.addImage({...o,data:poster});
+      else s.addText([{text:'Видео: '+src,options:{fontSize:11,color:'FFFFFF'}}],
+        {...o,fill:{color:'111827'},margin:8,valign:'middle',align:'center',wrap:true});
+      return}
     if(e.tagName==='IMG'){const r=e.getBoundingClientRect(),src=e.getAttribute('src')||'';
       if(r.width<1||r.height<1||!src)return;
       const o={x:I(r.left),y:I(r.top),w:I(r.width),h:I(r.height),rotate:rot(e)||0};
@@ -441,6 +461,19 @@ async function ingest(list){status('Загружаю фото…');
         await addFile(new File([await e.async('blob')],n.split('/').pop()))}}
     else if(f.type.startsWith('image/'))await addFile(f)}catch(e){log('Не удалось прочитать: '+f.name)}}
   status('Фото загружены: '+assets.length)}
+/* Видео: MP4/WebM играет в слайде, YouTube и Vimeo — карточка со ссылкой. */
+const escAttr=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+const ytId=u=>{const m=String(u).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|live\/|shorts\/))([\w-]{6,})/);return m?m[1]:''};
+const vimeoId=u=>{const m=String(u).match(/vimeo\.com\/(\d{5,})/);return m?m[1]:''};
+const videoBox=(u,pos)=>`<video src="${escAttr(u)}" controls playsinline preload="metadata" style="${pos||'position:absolute;left:320px;top:200px;width:640px;height:360px;'}border-radius:16px;background:#000;object-fit:cover;z-index:5"></video>`;
+const videoCard=(u,pos)=>{const y=ytId(u),v=vimeoId(u);
+  return `<div class="vidcard" data-video="${escAttr(u)}" style="${pos||'position:absolute;left:320px;top:200px;width:640px;height:360px;'}border-radius:16px;background:linear-gradient(135deg,#111827,#312e81);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font:650 22px/1.3 'Segoe UI',Arial,sans-serif;z-index:5;cursor:pointer"><span style="font-size:56px;line-height:1">▶</span><span>${y?'YouTube':'Vimeo'}: видео</span><span style="font-size:14px;font-weight:400;opacity:.7">${y||v}</span><span style="font-size:13px;font-weight:400;opacity:.55">ссылка останется и в PowerPoint</span></div>`};
+const videoAdd=(u,pos)=>ytId(u)||vimeoId(u)?videoCard(u,pos):videoBox(u,pos);
+const videoSlide=u=>`<div class="look"><div class="kick">Видео</div><h2 class="mid">Смотрим и обсуждаем</h2>${videoAdd(u,'position:relative;width:560px;height:315px;')}<p class="lead" style="margin-top:12px">Видео открывается в самом слайде — нажмите ▶. Ссылку можно заменить во вкладке «Изображения».</p></div>`;
+$('vidadd').onclick=()=>{const u=$('vidurl').value.trim();if(!u)return;
+  if(!slides.length||sel<0){slides.push(clean(videoSlide(u)));sel=slides.length-1;pinned=true}
+  else{slides[sel]=clean(slides[sel]+videoAdd(u));pinned=true;dirty.add(sel)}
+  $('vidurl').value='';render();log('Видео добавлено на слайд '+(sel+1))};
 $('ph').onclick=()=>$('files').click();
 $('files').onchange=e=>{ingest([...e.target.files]);e.target.value=''};
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();ingest([...e.dataTransfer.files])});
@@ -500,7 +533,9 @@ const mvs=k=>{const j=sel+k;if(sel<0||j<0||j>=slides.length)return;[slides[sel],
 $('lf').onclick=()=>mvs(-1);$('rt').onclick=()=>mvs(1);
 $('main').onload=()=>{const d=D();if(!d||!d.body)return;picked=null;
   d.head.insertAdjacentHTML('beforeend','<style>[data-pk]{outline:2px solid #f59e0b!important}</style>');setMode(editMode);
-  d.addEventListener('click',e=>{const t=e.target;if(t===d.body||t===d.documentElement)return;
+      d.addEventListener('click',e=>{const t=e.target;if(t===d.body||t===d.documentElement)return;
+    if(t.closest&&t.closest('video')){            // плеером управляем мышью, а не выделением
+      d.querySelectorAll('[data-pk]').forEach(x=>x.removeAttribute('data-pk'));picked=t;t.setAttribute('data-pk','');return}
     d.querySelectorAll('[data-pk]').forEach(x=>x.removeAttribute('data-pk'));
     if(editMode==='ai'){e.preventDefault();$('prompt').value+=`[слайд ${sel+1}, элемент: ${unresolve(t.outerHTML).slice(0,220)}] `;$('prompt').focus();pinned=true}
     picked=t;t.setAttribute('data-pk','')});
@@ -707,14 +742,26 @@ const PALS=[
  {id:'terra',name:'Терракота',bg:'#f3ece4',tx:'#241a15',mut:'#7a695e',ac:'#b4552d',ac2:'#2f4f4a',line:'rgba(0,0,0,.15)',card:'rgba(0,0,0,.045)'},
  {id:'gold',name:'Ночь и золото',bg:'#101014',tx:'#f7f4ec',mut:'#b3aa99',ac:'#d4af37',ac2:'#e8dcc0',line:'rgba(212,175,55,.35)',card:'rgba(255,255,255,.05)'},
  {id:'mint',name:'Мята',bg:'#eef7f4',tx:'#12211d',mut:'#5c716b',ac:'#0f766e',ac2:'#d97706',line:'rgba(0,0,0,.13)',card:'rgba(0,0,0,.04)'},
- {id:'berry',name:'Ягода',bg:'#1a0f24',tx:'#fbf0ff',mut:'#c3a6d4',ac:'#e879f9',ac2:'#818cf8',line:'rgba(255,255,255,.15)',card:'rgba(255,255,255,.06)'}];
+ {id:'berry',name:'Ягода',bg:'#1a0f24',tx:'#fbf0ff',mut:'#c3a6d4',ac:'#e879f9',ac2:'#818cf8',line:'rgba(255,255,255,.15)',card:'rgba(255,255,255,.06)'},
+ {id:'plum',name:'Слива',bg:'#1b0f1f',tx:'#fbeef7',mut:'#c9a6bb',ac:'#f472b6',ac2:'#a78bfa',line:'rgba(255,255,255,.15)',card:'rgba(255,255,255,.06)'},
+ {id:'steel',name:'Сталь',bg:'#101820',tx:'#eef4f8',mut:'#9fb3c2',ac:'#7dd3fc',ac2:'#e2e8f0',line:'rgba(255,255,255,.14)',card:'rgba(255,255,255,.05)'},
+ {id:'sand',name:'Песок',bg:'#f6f1e7',tx:'#221d18',mut:'#6f6457',ac:'#b07d3c',ac2:'#3f6f5f',line:'rgba(0,0,0,.14)',card:'rgba(0,0,0,.05)'},
+ {id:'lilac',name:'Сирень',bg:'#f3f0fb',tx:'#201a2e',mut:'#635a78',ac:'#6d4aff',ac2:'#d946ef',line:'rgba(0,0,0,.13)',card:'rgba(0,0,0,.045)'},
+ {id:'citrus',name:'Цитрус',bg:'#10201a',tx:'#f4ffe9',mut:'#a9c39a',ac:'#a3e635',ac2:'#facc15',line:'rgba(255,255,255,.16)',card:'rgba(255,255,255,.06)'},
+ {id:'night',name:'Ночь',bg:'#07080c',tx:'#f2f3f7',mut:'#9aa0b0',ac:'#e2e8f0',ac2:'#94a3b8',line:'rgba(255,255,255,.16)',card:'rgba(255,255,255,.05)'}];
 const FONTS=[
  {id:'inter',name:'Inter · строгий',head:"'Inter',system-ui,sans-serif",body:"'Inter',system-ui,sans-serif"},
  {id:'serif',name:'Georgia · книжный',head:"Georgia,'Times New Roman',serif",body:'Inter,system-ui,sans-serif'},
  {id:'grotesk',name:'Trebuchet · дружелюбный',head:"'Trebuchet MS',Inter,sans-serif",body:"'Trebuchet MS',Inter,sans-serif"},
  {id:'classic',name:'Times · классика',head:"'Times New Roman',Georgia,serif",body:'Georgia,serif'},
  {id:'tech',name:'Моно · техно',head:'ui-monospace,Menlo,Consolas,monospace',body:'Inter,system-ui,sans-serif'},
- {id:'wide',name:'Verdana · крупный',head:'Verdana,Inter,sans-serif',body:'Verdana,Inter,sans-serif'}];
+ {id:'wide',name:'Verdana · крупный',head:'Verdana,Inter,sans-serif',body:'Verdana,Inter,sans-serif'},
+ {id:'baskerville',name:'Baskerville · classic',head:"'Baskerville','Libre Baskerville',Georgia,serif",body:'Inter,system-ui,sans-serif'},
+ {id:'didot',name:'Didot · editorial',head:"'Didot','Bodoni MT',Georgia,serif",body:'Inter,system-ui,sans-serif'},
+ {id:'futura',name:'Futura · modern',head:"'Futura','Century Gothic','Trebuchet MS',sans-serif",body:'Inter,system-ui,sans-serif'},
+ {id:'copper',name:'Copperplate · luxury',head:"'Copperplate','Copperplate Gothic Light','Palatino Linotype',serif",body:'Inter,system-ui,sans-serif'},
+ {id:'rockwell',name:'Rockwell · poster',head:"'Rockwell','Rockwell Extra Bold',Georgia,serif",body:'Inter,system-ui,sans-serif'},
+ {id:'franklin',name:'Franklin · news',head:"'Franklin Gothic Medium','Arial Narrow',Arial,sans-serif",body:'Inter,system-ui,sans-serif'}];
 const LAYOUT_CSS=`
 .look{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:20px;padding:64px;background:var(--p-bg);color:var(--p-tx);font-family:var(--p-body);overflow:hidden}
 .look .kick{font-size:18px;letter-spacing:.16em;text-transform:uppercase;font-weight:700;color:var(--p-ac)}
@@ -739,6 +786,79 @@ const LAYOUT_CSS=`
 .look .step span{font-size:17px;line-height:1.4;color:var(--p-mut)}
 .look .tags{display:flex;gap:10px;flex-wrap:wrap}
 .look .tag{font-size:16px;border:1px solid var(--p-line);border-radius:99px;padding:5px 13px;color:var(--p-mut)}
+.look a{color:var(--p-ac);text-decoration:none;border-bottom:1px solid var(--p-ac)}
+.look .two{display:flex;gap:48px}.look .two>div{flex:1;min-width:0}
+.look .toc{display:flex;gap:48px}
+.look .toc ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:12px;flex:1;min-width:0}
+.look .toc li{display:flex;gap:14px;align-items:baseline;font-size:22px;line-height:1.3;color:var(--p-tx)}
+.look .toc b{font-size:16px;color:var(--p-ac);font-family:var(--p-head);min-width:26px;letter-spacing:.04em}
+.look .tline{display:flex;margin-top:4px}
+.look .tline .pt{flex:1;border-top:2px solid var(--p-ac);padding:14px 18px 0 0;position:relative;min-width:0}
+.look .tline .pt::before{content:"";position:absolute;left:0;top:-7px;width:12px;height:12px;border-radius:50%;background:var(--p-ac)}
+.look .tline b{display:block;font-size:19px;font-family:var(--p-head);margin-bottom:3px}
+.look .tline span{font-size:16px;line-height:1.4;color:var(--p-mut)}
+.look .funnel{display:flex;flex-direction:column;gap:9px}
+.look .funnel .f{border-radius:12px;background:var(--p-card);border:1px solid var(--p-line);padding:12px 18px;font-size:18px;display:flex;gap:14px;align-items:baseline;min-width:0}
+.look .funnel .f b{font-family:var(--p-head);font-size:22px;color:var(--p-ac);flex:none}
+.look .funnel .f span{line-height:1.35;color:var(--p-tx)}
+.look .matrix{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.look .matrix .q{border:1px solid var(--p-line);border-radius:14px;background:var(--p-card);padding:16px 18px}
+.look .matrix .q b{display:block;font-size:19px;font-family:var(--p-head);margin-bottom:4px}
+.look .matrix .q span{font-size:16px;line-height:1.4;color:var(--p-mut)}
+.look .pyr{display:flex;flex-direction:column;gap:8px;align-items:center}
+.look .pyr .l{background:var(--p-card);border:1px solid var(--p-line);border-radius:12px;padding:11px 18px;font-size:17px;text-align:center;color:var(--p-mut)}
+.look .pyr .l b{color:var(--p-ac);margin-right:8px;font-family:var(--p-head);font-size:17px}
+.look .cycle{display:flex;gap:12px;flex-wrap:wrap}
+.look .cycle .c{flex:1;min-width:200px;border:1px solid var(--p-line);border-radius:16px;padding:14px 16px;background:var(--p-card)}
+.look .cycle .c b{display:block;font-size:28px;line-height:1;font-family:var(--p-head);color:var(--p-ac);margin-bottom:5px}
+.look .cycle .c span{font-size:15px;color:var(--p-mut);line-height:1.4}
+.look .cycle .c span strong{color:var(--p-tx);font-weight:650}
+.look .bignum{display:flex;gap:32px;align-items:flex-end}
+.look .bignum b{font-size:150px;line-height:.82;letter-spacing:-.05em;font-family:var(--p-head);color:var(--p-ac)}
+.look .bars{display:flex;flex-direction:column;gap:13px}
+.look .bars .b{display:flex;align-items:center;gap:14px;font-size:17px}
+.look .bars .b span{width:190px;color:var(--p-mut);flex:none;line-height:1.3}
+.look .bars .b i{display:block;height:16px;border-radius:8px;background:linear-gradient(90deg,var(--p-ac),var(--p-ac2));flex:none}
+.look .bars .b em{font-style:normal;font-family:var(--p-head);font-weight:800;color:var(--p-tx);flex:none}
+.look .tbl{display:grid;grid-template-columns:1.3fr 1fr 1.2fr;border:1px solid var(--p-line);border-radius:14px;overflow:hidden}
+.look .tbl div{padding:10px 14px;font-size:16px;line-height:1.35;border-bottom:1px solid var(--p-line);color:var(--p-mut);min-width:0}
+.look .tbl div:nth-last-child(-n+3){border-bottom:0}
+.look .tbl .h{font-family:var(--p-head);font-weight:750;color:var(--p-tx);background:var(--p-card);font-size:16px}
+.look .checks{display:flex;flex-direction:column;gap:11px}
+.look .chk{display:flex;gap:14px;align-items:flex-start;font-size:19px;line-height:1.4}
+.look .chk i{flex:none;width:25px;height:25px;border-radius:8px;background:var(--p-ac);color:#fff;display:grid;place-items:center;font-size:14px;font-style:normal}
+.look .people{display:flex;gap:14px}
+.look .who2{flex:1;border:1px solid var(--p-line);border-radius:16px;background:var(--p-card);padding:16px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;min-width:0}
+.look .avatar{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-family:var(--p-head);font-weight:800;font-size:19px;background:var(--p-ac);color:#fff}
+.look .who2 b{font-size:17px;font-family:var(--p-head)}.look .who2 span{font-size:15px;line-height:1.4;color:var(--p-mut)}
+.look .prices{display:flex;gap:14px}
+.look .pr{flex:1;border:1px solid var(--p-line);border-radius:16px;padding:18px;background:var(--p-card);display:flex;flex-direction:column;gap:7px;min-width:0}
+.look .pr.hot{border-color:var(--p-ac)}
+.look .pr b{font-size:15px;color:var(--p-mut);font-family:var(--p-head);letter-spacing:.06em;text-transform:uppercase}
+.look .pr strong{font-size:34px;line-height:1.1;font-family:var(--p-head);letter-spacing:-.02em}
+.look .pr span{font-size:15px;color:var(--p-mut);line-height:1.4}
+.look .fig{display:flex;gap:34px;align-items:center}
+.look .fig .col{flex:1;min-width:0}
+.look .fig .vis{width:430px;height:290px;border-radius:16px;background:linear-gradient(135deg,var(--p-ac),var(--p-ac2));flex:none;opacity:.92;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;padding:22px;color:#fff}
+.look .fig .vis b{font-size:26px;line-height:1.15;font-family:var(--p-head)}
+.look .fig .vis span{font-size:16px;opacity:.85}
+.look .vid{display:flex;gap:30px;align-items:center}
+.look .vid .frame{width:560px;height:315px;border-radius:16px;background:#05070f;border:1px solid var(--p-line);overflow:hidden;position:relative;flex:none;display:grid;place-items:center;color:#fff}
+.look .vid .frame video{width:100%;height:100%;object-fit:cover;display:block}
+.look .vid .frame .ph{font-size:46px;line-height:1;opacity:.85}
+.look .road{display:flex;flex-direction:column;gap:13px}
+.look .road .m{display:flex;gap:18px;align-items:flex-start}
+.look .road .m b{font-family:var(--p-head);font-size:15px;color:var(--p-ac);min-width:96px;letter-spacing:.03em;padding-top:2px}
+.look .road .m span{font-size:18px;line-height:1.4}
+.look .ps{display:flex;gap:16px;align-items:stretch}
+.look .ps>div{flex:1;border-radius:16px;padding:20px;border:1px solid var(--p-line);background:var(--p-card);min-width:0}
+.look .ps .p1{border-left:4px solid #ef4444}.look .ps .p2{border-left:4px solid var(--p-ac)}
+.look .ps b{display:block;font-size:15px;text-transform:uppercase;letter-spacing:.08em;color:var(--p-mut);margin-bottom:6px;font-family:var(--p-head)}
+.look .ps span{font-size:18px;line-height:1.45;color:var(--p-tx)}
+.look .sec{display:flex;flex-direction:column;gap:12px}
+.look .sec b{font-size:110px;line-height:1;font-family:var(--p-head);color:var(--p-ac);letter-spacing:-.04em}
+.look .contact{display:flex;flex-direction:column;gap:8px}
+.look .contact a{font-size:24px;border:0;color:var(--p-ac);font-family:var(--p-head)}
 `;
 function lookCSS(){const p=PALS.find(x=>x.id===pal)||PALS[0],f=FONTS.find(x=>x.id===font)||FONTS[0];
   return `:root{--p-bg:${p.bg};--p-tx:${p.tx};--p-mut:${p.mut};--p-ac:${p.ac};--p-ac2:${p.ac2};--p-line:${p.line};--p-card:${p.card};--p-head:${f.head};--p-body:${f.body}}`+LAYOUT_CSS}
@@ -752,6 +872,28 @@ const S_quote=(text,who)=>`<div class="look"><p class="quote">«${text}»</p><di
 const S_steps=(k,h,st)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="steps">${st.map(s=>`<div class="step"><b>${s[0]}</b><span>${s[1]}</span></div>`).join('')}</div></div>`;
 const S_cards=(k,h,cards)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="cards">${cards.map(c=>`<div class="card"><h3>${c[0]}</h3><p>${c[1]}</p></div>`).join('')}</div></div>`;
 const S_final=(h,lead,tags)=>`<div class="look"><div class="kick">Финал</div><h2 class="mid">${h}</h2><p class="lead">${lead}</p><div class="tags">${tagList(tags)}</div></div>`;
+/* ===== v10: схемы — содержание, последовательности, диаграммы, фото, видео ===== */
+const tocItem=(n,t)=>`<li><b>${String(n).padStart(2,'0')}</b><div>${t}</div></li>`;
+const S_toc=(k,h,list)=>{const half=Math.ceil(list.length/2);
+  const col=(a,o)=>`<ol>${a.map((t,i)=>tocItem(o+i+1,t)).join('')}</ol>`;
+  return `<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="toc">${col(list.slice(0,half),0)}${col(list.slice(half),half)}</div></div>`};
+const S_agenda=(k,h,pts)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="tline">${pts.map(p=>`<div class="pt"><b>${p[0]}</b><span>${p[1]}</span></div>`).join('')}</div></div>`;
+const S_road=(k,h,ms)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="road">${ms.map(m=>`<div class="m"><b>${m[0]}</b><span>${m[1]}</span></div>`).join('')}</div></div>`;
+const S_funnel=(k,h,st)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="funnel" style="width:100%">${st.map((s,i)=>`<div class="f" style="width:${Math.max(42,96-i*17)}%"><b>${s[0]}</b><span>${s[1]}</span></div>`).join('')}</div></div>`;
+const S_matrix=(k,h,q)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="matrix">${q.map(x=>`<div class="q"><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div></div>`;
+const S_pyramid=(k,h,ls)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="pyr">${ls.map((l,i)=>`<div class="l" style="width:${Math.min(96,42+i*18)}%"><b>${l[0]}</b>${l[1]}</div>`).join('')}</div></div>`;
+const S_cycle=(k,h,c)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="cycle">${c.map((x,i)=>`<div class="c"><b>${i+1}</b><span><strong>${x[0]}</strong> — ${x[1]}</span></div>`).join('')}</div></div>`;
+const S_bignum=(k,h,big,lead,note)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="bignum"><b>${big}</b><div><p class="lead" style="max-width:520px">${lead}</p><p class="who" style="margin-top:8px">${note}</p></div></div></div>`;
+const S_bars=(k,h,rows)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="bars">${rows.map(r=>`<div class="b"><span>${r[0]}</span><i style="width:${Math.round(r[1]*5.2)}px"></i><em>${r[2]}</em></div>`).join('')}</div></div>`;
+const S_table=(k,h,head,rows)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="tbl">${head.map(x=>`<div class="h">${x}</div>`).join('')}${rows.map(r=>r.map(x=>`<div>${x}</div>`).join('')).join('')}</div></div>`;
+const S_checks=(k,h,items)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="checks">${items.map(t=>`<div class="chk"><i>✓</i><span>${t}</span></div>`).join('')}</div></div>`;
+const S_people=(k,h,ps)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="people">${ps.map(p=>`<div class="who2"><div class="avatar">${p[0]}</div><b>${p[1]}</b><span>${p[2]}</span></div>`).join('')}</div></div>`;
+const S_pricing=(k,h,ts)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="prices">${ts.map(t=>`<div class="pr${t[3]?' hot':''}"><b>${t[0]}</b><strong>${t[1]}</strong><span>${t[2]}</span></div>`).join('')}</div></div>`;
+const S_fig=(k,h,lead,list)=>`<div class="look"><div class="kick">${k}</div><div class="fig"><div class="col"><h2 class="mid">${h}</h2><p class="lead" style="margin-top:10px">${lead}</p><ul class="bul" style="margin-top:12px">${bullets(list)}</ul></div><div class="vis"><b>46%</b><span>место под фото или схему</span></div></div></div>`;
+const S_video=(k,h,lead,note)=>`<div class="look"><div class="kick">${k}</div><div class="vid"><div class="frame"><div class="ph">▶</div></div><div class="col"><h2 class="mid">${h}</h2><p class="lead">${lead}</p><p class="who" style="margin-top:8px">${note}</p></div></div></div>`;
+const S_problem=(k,h,bad,good)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="ps"><div class="p1"><b>Сейчас</b><span>${bad}</span></div><div class="p2"><b>Можно</b><span>${good}</span></div></div></div>`;
+const S_section=(n,h,lead)=>`<div class="look"><div class="sec"><b>${n}</b><h2 class="mid">${h}</h2><p class="lead">${lead}</p></div></div>`;
+const S_contact=(k,h,items)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="contact">${items.map(t=>`<a href="${t[1]||'#'}">${t[0]}</a>`).join('')}</div></div>`;
 const SCHEMES=[
  {id:'title',name:'Титул',hint:'крупный заголовок',make:()=>S_title('Раздел','Название презентации','Одна фраза: зачем смотреть доклад и что заберёт зритель.',['Автор','Компания','2026'])},
  {id:'points',name:'Тезисы',hint:'заголовок и 3 пункта',make:()=>S_points('Главное','Три мысли, которые стоит запомнить',['Первая мысль — коротко и ясно','Вторая мысль с деталью','Третья мысль с примером'])},
@@ -762,7 +904,25 @@ const SCHEMES=[
  {id:'cards',name:'Карточки',hint:'три блока с текстом',make:()=>S_cards('Разбор','Три составляющие',[['Простота','Без лишних деталей'],['Польза','Решает задачу'],['Скорость','Результат сразу']])},
  {id:'compare',name:'Сравнение',hint:'было и стало',make:()=>S_cards('Сравнение','Было и стало',[['Было','Что не работало и почему'],['Стало','Что изменили и как'],['Итог','Что получили']])},
  {id:'statement',name:'Один факт',hint:'крупное утверждение',make:()=>`<div class="look"><h2 class="big">Одна мысль на весь слайд — и пауза, чтобы её услышали.</h2></div>`},
- {id:'final',name:'Финал',hint:'спасибо и контакты',make:()=>S_final('Спасибо!','Вопросы и обсуждение — после доклада.',['hello@example.ru','example.ru'])}];
+ {id:'final',name:'Финал',hint:'спасибо и контакты',make:()=>S_final('Спасибо!','Вопросы и обсуждение — после доклада.',['hello@example.ru','example.ru'])},
+ {id:'toc',name:'Содержание',hint:'нумерованный план в две колонки',make:()=>S_toc('Содержание','План доклада',['Откуда мы начали и почему это важно','Как устроено сейчас','Три главные ставки','Что показывают цифры','Риски и ограничения','Что нужно решить сегодня'])},
+ {id:'agenda',name:'Программа',hint:'время и блоки доклада',make:()=>S_agenda('Программа','Что успеем за 40 минут',[['10 мин','Зачем это всем'],['15 мин','Как устроено'],['10 мин','Разбор ваших примеров'],['5 мин','Вопросы']])},
+ {id:'timeline',name:'Хронология',hint:'вехи по датам',make:()=>S_road('Хронология','Как мы к этому пришли',[['2022','Первая версия и десять смельчаков'],['2023','Первый отдел и ручные процессы'],['2024','Автоматизация и рост втрое'],['2026','Партнёры и второй рынок']])},
+ {id:'funnel',name:'Воронка',hint:'конверсия по шагам',make:()=>S_funnel('Воронка','Где теряем клиентов',[['Заявка','100%'],['Демо','62%'],['Пилот','34%'],['Договор','21%']])},
+ {id:'matrix',name:'Матрица 2×2',hint:'четыре квадранта',make:()=>S_matrix('Матрица','Куда ставить задачу',[['Важно и срочно','Делаем сами и сразу'],['Важно и не срочно','Планируем на квартал'],['Срочно и не важно','Отдаём команде'],['Не важно и не срочно','Просто убираем']])},
+ {id:'pyramid',name:'Пирамида',hint:'приоритеты слоями',make:()=>S_pyramid('Приоритеты','Что впереди',[['Основа','Одна главная ставка года'],['Второй слой','Продукт и каналы'],['Третий слой','Процессы и отчётность'],['Вершина','Одна метрика для всех']])},
+ {id:'cycle',name:'Цикл',hint:'круг из четырёх шагов',make:()=>S_cycle('Цикл','Как всё повторяется',[['Смотрим','данные за неделю'],['Решаем','одна гипотеза'],['Делаем','короткий эксперимент'],['Сверяем','результат и снова данные']])},
+ {id:'bignum',name:'Одна цифра',hint:'крупное число и пояснение',make:()=>S_bignum('Цифра','Сколько это в масштабе','46%','Почти половина новых клиентов приходит от партнёров — это уже не эксперимент, а основной канал.','Источник: внутренняя отчётность, Q4')},
+ {id:'bars',name:'Рейтинг',hint:'полосы с процентами',make:()=>S_bars('Метрики','Где мы сильны',[['Новые клиенты',72,'+34%'],['Повторные покупки',58,'+12%'],['Маржа обедов',64,'46%'],['Отток',26,'−8%']])},
+ {id:'table',name:'Таблица',hint:'заголовки и три колонки',make:()=>S_table('Сравнение','Три варианта',['Вариант','Сроки','Когда брать'],[['Сделать самим','3 недели','Есть команда и время'],['Готовое решение','2 дня','Нужен запуск на этой неделе'],['Пилот','1 неделя','Хотим проверить спрос']])},
+ {id:'checks',name:'Чеклист',hint:'список с галочками',make:()=>S_checks('Проверка','Перед запуском',['Одна цель и одна метрика','Понятный план на квартал','Бюджет и запас времени','Ответственный за каждого блока воронки'])},
+ {id:'people',name:'Команда',hint:'три карточки людей',make:()=>S_people('Команда','Кто это делает',[['АК','Анна Крылова','Продукт и метрики'],['ДМ','Дмитрий Мельник','Технологии и запуск'],['ИС','Ирина Соколова','Продажи и партнёры']])},
+ {id:'pricing',name:'Тарифы',hint:'три плана',make:()=>S_pricing('Тарифы','Три варианта',[['Старт','9 900 ₽','Один отдел, до 10 мест'],['Команда','24 900 ₽','CRM и интеграции, до 50 мест',1],['Завод','По запросу','Свои процессы и поддержка 24/7']])},
+ {id:'fig',name:'Схема и текст',hint:'мысль плюс графика',make:()=>S_fig('Схема','Одна мысль','Слева текст, справа акцентный блок: цифру или схему можно заменить фото.',['Теперь так','И вот почему'])},
+ {id:'video',name:'Видео',hint:'плеер и пояснение',make:()=>S_video('Видео','Смотрим и обсуждаем','Вставьте ссылку MP4 или YouTube — плеер появится на месте заглушки.','Ссылку добавляет вкладка «Изображения»')},
+ {id:'problem',name:'Проблема',hint:'сейчас и можно',make:()=>S_problem('Проблема','Что мешает','Сегодня каждый отчёт собирается руками и в среднем занимает два дня.','Можно собирать тот же отчёт за десять минут без ручной работы.')},
+ {id:'section',name:'Разделитель',hint:'номер раздела',make:()=>S_section('01','Первый раздел','Коротко: что в этом разделе и почему он важен')},
+ {id:'contact',name:'Контакты',hint:'почта и ссылки',make:()=>S_contact('Связь','Как нас найти',[['hello@example.ru','mailto:hello@example.ru'],['example.ru','https://example.ru'],['Telegram: @example','https://t.me/example']])}];
 const SETS=[
  {id:'pitch',name:'Питч стартапа',hint:'6 слайдов',slides:[
   S_title('Питч 2026','Обеды по подписке','Готовим пять здоровых обедов в неделю и привозим к офису — без очередей и готовки.',['Москва','FoodTech','Seed']),
@@ -790,7 +950,38 @@ const SETS=[
   S_points('Цель','Что считаем успехом',['5 000 установок за первый месяц','30% возвращаются на второй день','Средняя оценка не ниже 4,5']),
   S_steps('План','Восемь недель до запуска',[['Недели 1–2','Бета для 500 человек'],['Недели 3–4','Правки по отзывам'],['Недели 5–6','Пресс-релиз и партнёры'],['Недели 7–8','Публичный запуск']]),
   S_split('Аудитория','Кому это нужно','Тем, кто каждый день решает одну и ту же задачу и устал от таблиц.',['Малые команды','Фрилансеры','Новые клиенты']),
-  S_final('Старт 14 января','Присоединяйтесь к бете — первые 500 мест бесплатно.',['beta@product.ru','product.ru/beta'])]}];
+  S_final('Старт 14 января','Присоединяйтесь к бете — первые 500 мест бесплатно.',['beta@product.ru','product.ru/beta'])]},
+ {id:'strategy',name:'Стратегия года',hint:'8 слайдов',slides:[
+  S_title('Стратегия 2027','План на год','Куда идём, как измеряем и что делаем в первые девяносто дней.',['Совет директоров','Декабрь 2026']),
+  S_toc('Содержание','О чём поговорим',['Где мы сейчас','Какую цель ставим','Три ставки года','Ресурсы и деньги','Ритм и отчётность','Риски']),
+  S_stats('Итоги','Где мы сейчас',[['480 млн ₽','выручка 2026'],['+28%','к 2025 году'],['46%','доля новых продуктов']]),
+  S_matrix('Ставки','Три ставки года',[['Продукт','Новая линейка для малого бизнеса'],['Каналы','Партнёры и маркетплейс'],['Люди','Команда внедрения и сервиса'],['Процессы','Короткий цикл и цифры онлайн']]),
+  S_pyramid('Приоритеты','Что впереди',[['Фокус','Одна задача — одна команда'],['Порядок','Сначала продукт, потом каналы'],['Деньги','Только на проверенные ставки']]),
+  S_road('План','Первые 90 дней',[['Недели 1–2','Согласовали цели и метрики'],['Недели 3–4','Запустили пилот продукта'],['Недели 5–8','Первый отчёт по каналам'],['Недели 9–12','Пересобрали бюджет и план']]),
+  S_bars('Метрики','Чем измеряем',[['Новые клиенты',72,'+34%'],['Цикл сделки',48,'−12 дней'],['Маржа продукта',64,'46%']]),
+  S_final('Обсудим','Вопросы по ставкам и первым шагам — сейчас или на совете в январе.',['strategy@company.ru','Внутренний портал'])]},
+ {id:'sales',name:'Продажи B2B',hint:'6 слайдов',slides:[
+  S_title('Предложение','Как мы ускоряем продажи','Сокращаем цикл сделки вдвое и убираем ручную работу менеджера.',['B2B','Продажи','2027']),
+  S_problem('Проблема','Долгий цикл и ручные задачи','46 дней от заявки до договора, половина времени уходит на копирование данных.','Тот же договор можно готовить за 5 минут: данные подставляются сами.'),
+  S_checks('Что делаем','Три изменения',['Единое предложение и понятный прайс','Автоподстановка данных клиента','Шаблоны коммерческих предложений']),
+  S_funnel('Воронка','Как растёт конверсия',[['Заявка','100%'],['Демо','62%'],['Пилот','34%'],['Договор','21%']]),
+  S_pricing('Тарифы','Три варианта',[['Старт','9 900 ₽','Один отдел, до 10 мест'],['Команда','24 900 ₽','CRM и интеграции, до 50 мест',1],['Завод','По запросу','Свои процессы и поддержка 24/7']]),
+  S_final('Начнём','Пилот на одном отделе за две недели — без бюджета на весь год.',['sales@company.ru','+7 900 000-00-00'])]},
+ {id:'webinar',name:'Вебинар',hint:'7 слайдов',slides:[
+  S_title('Вебинар','Презентации за 40 минут','Разбираем, как собрать дорогой доклад без дизайнера и кода.',['Онлайн','40 минут','Запись будет']),
+  S_agenda('Программа','Что успеем',[['10 мин','Почему слайды важнее слов'],['15 мин','Структура и схемы'],['10 мин','Разбор ваших примеров'],['5 мин','Вопросы']]),
+  S_checks('Подготовка','Что взять с собой',['Три своих слайда','Одна цифра для разбора','Вопрос, который давно мучает']),
+  S_quote('Слайд — это опора для голоса, а не документ для чтения.','Правило вебинара'),
+  S_cards('Приёмы','Что работает',[['Один слайд','Одна мысль и один вывод'],['Крупный текст','Читается с телефона'],['Схема вместо абзаца','Сразу видна связь']]),
+  S_steps('Практика','Собираем слайд вместе',[['Шаг 1','Заголовок-вывод'],['Шаг 2','Один блок смысла'],['Шаг 3','Фото или схема'],['Шаг 4','Проверка с телефона']]),
+  S_final('Запись и материалы','Всё пришлём на почту в течение дня.',['webinar@company.ru','company.ru/webinar'])]},
+ {id:'project',name:'Отчёт по проекту',hint:'6 слайдов',slides:[
+  S_title('Отчёт','Проект «Атлас»','Что сделали за квартал, где отстаём и что нужно решить сейчас.',['Проект','Q4 2026','Руководителю']),
+  S_toc('Содержание','Коротко о главном',['Цель и рамки','Что сделано','Цифры квартала','Отклонения и причины','Решения, которые нужны','План на квартал']),
+  S_stats('Результат','Квартал в цифрах',[['76%','готовность функций'],['42','задачи закрыто'],['6','открытых рисков']]),
+  S_table('Статус','Три направления',['Направление','Готовность','Комментарий'],[['Платформа','80%','Тестируем на пилоте'],['Интеграции','55%','Ждём доступы'],['Отчётность','90%','Почти готово']]),
+  S_bars('Сроки','Где отстаём',[['Платформа',88,'по плану'],['Интеграции',52,'−18 дней'],['Отчётность',94,'по плану']]),
+  S_final('Решения','Нужны доступы к системам партнёра — иначе интеграции съедут на две недели.',['pm@company.ru','company.ru/project'])]}];
 const refreshLook=()=>{window.__lookStamp=pal+'|'+font;shown=[];mainKey='';render();renderLib();
   if(!slides.some(s=>s.includes('class="look"')))log('Палитра и шрифт задают вид схем и готовых колодей — добавьте их из библиотеки')};
 function addScheme(id){const s=SCHEMES.find(x=>x.id===id);if(!s)return;
@@ -799,21 +990,23 @@ function addSet(id){const s=SETS.find(x=>x.id===id);if(!s)return;
   if(slides.length&&!confirm('Заменить текущие слайды колодой «'+s.name+'»?'))return;
   slides=s.slides.slice();sel=0;pinned=true;shown=[];mainKey='';render();log('Колода: '+s.name+' — '+slides.length+' слайдов')}
 function renderLib(){
-  const el=(t,c)=>{const d=document.createElement('div');d.className=t;return d};
-  const sets=$('lib-sets');sets.replaceChildren(...SETS.map(s=>{const b=document.createElement('button');
+  const q=($('libq')?$('libq').value:'').trim().toLowerCase();
+  const hit=(...t)=>!q||t.join(' ').toLowerCase().includes(q);
+  const sets=$('lib-sets');sets.replaceChildren(...SETS.filter(s=>hit(s.name,s.hint)).map(s=>{const b=document.createElement('button');
     b.className='lib-btn';b.innerHTML=`<span>${s.name}</span><small>${s.hint}</small>`;b.onclick=()=>addSet(s.id);return b}));
-  const pals=$('lib-pals');pals.replaceChildren(...PALS.map(p=>{const b=document.createElement('button');
+  const pals=$('lib-pals');pals.replaceChildren(...PALS.filter(p=>hit(p.name)).map(p=>{const b=document.createElement('button');
     b.className='pal'+(p.id===pal?' on':'');b.title=p.name;
     b.innerHTML=`<span class="palsw"><i style="background:${p.bg}"></i><i style="background:${p.tx}"></i><i style="background:${p.ac}"></i><i style="background:${p.ac2}"></i></span><b>${p.name}</b>`;
     b.onclick=()=>{pal=p.id;refreshLook();log('Палитра: '+p.name)};return b}));
-  const fonts=$('lib-fonts');fonts.replaceChildren(...FONTS.map(f=>{const b=document.createElement('button');
+  const fonts=$('lib-fonts');fonts.replaceChildren(...FONTS.filter(f=>hit(f.name)).map(f=>{const b=document.createElement('button');
     b.className='lf'+(f.id===font?' on':'');b.title=f.name;
     b.innerHTML=`<b style="font-family:${f.head}">Aa</b><small>${f.name}</small>`;
     b.onclick=()=>{font=f.id;refreshLook();log('Шрифт: '+f.name)};return b}));
-  const sch=$('lib-schemes');sch.replaceChildren(...SCHEMES.map(s=>{const b=document.createElement('button');
+  const sch=$('lib-schemes');sch.replaceChildren(...SCHEMES.filter(s=>hit(s.name,s.hint)).map(s=>{const b=document.createElement('button');
     b.className='lib-btn';b.innerHTML=`<span>+ ${s.name}</span><small>${s.hint}</small>`;b.onclick=()=>addScheme(s.id);return b}));
 }
 $('t-lib').onclick=()=>tab('lib');
+$('libq').oninput=renderLib;
 $('libopen').onclick=()=>{tab('lib');$('settings').classList.remove('open')};
 window.__lookStamp=pal+'|'+font;
 renderLib();
