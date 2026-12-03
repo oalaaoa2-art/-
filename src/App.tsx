@@ -18,6 +18,8 @@ import {
 } from './templates';
 import { CATEGORY_LABELS, FONTS, loadAllFonts } from './fonts';
 import AiPanel from './AiPanel';
+import StockPicker from './StockPicker';
+import { searchStockPhotos, type StockPhoto } from './stock';
 import { kindLabel, searchLibrary, type SearchHit } from './search';
 import type { AiAction } from './ai';
 import type { Block, BlockBox, BlockType, Msg, Page, SiteDoc } from './types';
@@ -546,6 +548,10 @@ export default function App() {
   const [drawer, setDrawer] = useState<'rail' | 'insp' | null>(null);
   const [welcome, setWelcome] = useState(true);
   const [query, setQuery] = useState('');
+  const [mode, setMode] = useState<'site' | 'slides'>(() =>
+    window.location.hash === '#slides' ? 'slides' : 'site',
+  );
+  const [slidesReady, setSlidesReady] = useState(() => window.location.hash === '#slides');
 
   const docRef = useRef(doc);
   docRef.current = doc;
@@ -554,6 +560,7 @@ export default function App() {
   const future = useRef<SiteDoc[]>([]);
   const dragFrom = useRef(-1);
   const pageDragFrom = useRef(-1);
+  const pendingFlash = useRef<string[]>([]);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -661,6 +668,21 @@ export default function App() {
   const selectBlock = (id: string | null) => {
     setSelected(id);
     if (id) iframeRef.current?.contentWindow?.postMessage({ type: 'scrollTo', id }, '*');
+  };
+
+  /** После перезагрузки превью подсвечивает изменённые ИИ блоки зелёным и прокручивает к первому. */
+  const flashChanges = () => {
+    const ids = pendingFlash.current;
+    if (!ids.length) return;
+    pendingFlash.current = [];
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    for (const id of ids) win.postMessage({ type: 'flash', id }, '*');
+    setTimeout(() => {
+      for (const id of ids) win.postMessage({ type: 'flash', id }, '*');
+    }, 350);
+    win.postMessage({ type: 'highlight', id: ids[0] }, '*');
+    win.postMessage({ type: 'scrollTo', id: ids[0] }, '*');
   };
 
   const addBlock = (type: BlockType) => {
@@ -792,12 +814,32 @@ export default function App() {
 
   /* ------------------------------- AI actions ------------------------------ */
 
-  const runAiActions = (actions: AiAction[]): string => {
+  const runAiActions = async (actions: AiAction[]): Promise<string> => {
     if (!actions.length) return 'Изменений нет';
     const log: string[] = [];
+    const touched: string[] = [];
     let selectId: string | null = null;
+
+    // Стоковые фото ищем заранее: внутри изменения документа сеть не вызвать.
+    const picks = new Map<number, StockPhoto>();
+    await Promise.all(
+      actions.slice(0, 40).map(async (action, index) => {
+        if (action.op !== 'set_image') return;
+        const query = typeof action.query === 'string' ? action.query.trim() : '';
+        if (!query) return;
+        const block = findBlock(docRef.current, String(action.id ?? ''));
+        if (!block || (typeof block.image !== 'string' && !Array.isArray(block.images))) return;
+        try {
+          const [photo] = await searchStockPhotos(query, 1);
+          if (photo) picks.set(index, photo);
+        } catch {
+          /* без фото действие попадёт в отчёт */
+        }
+      })
+    );
+
     apply((d) => {
-      for (const action of actions.slice(0, 40)) {
+      for (const [index, action] of actions.slice(0, 40).entries()) {
         const arg = typeof action.page === 'string' ? action.page : '';
         const page = d.pages.find((p) => p.id === arg || p.name === arg) ?? pageOf(d);
         switch (action.op) {
@@ -816,6 +858,7 @@ export default function App() {
             const after = typeof action.after === 'string' ? page.blocks.findIndex((b) => b.id === action.after) : -1;
             page.blocks.splice(after >= 0 ? after + 1 : page.blocks.length, 0, block);
             selectId = block.id;
+            touched.push(block.id);
             log.push(`+ ${BLOCK_LABELS[type].name}`);
             break;
           }
@@ -824,6 +867,7 @@ export default function App() {
             const path = typeof action.path === 'string' ? action.path : '';
             if (!block || !path) break;
             setPath(block, path, action.value);
+            touched.push(block.id);
             log.push(`${BLOCK_LABELS[block.type].name}: ${path}`);
             break;
           }
@@ -860,6 +904,39 @@ export default function App() {
             log.push('↑↓ блок');
             break;
           }
+          case 'move_page': {
+            const from = d.pages.findIndex((p) => p.id === action.id);
+            if (from < 0) break;
+            const to =
+              typeof action.to === 'number'
+                ? Math.trunc(action.to)
+                : from + (Number(action.dir) === -1 ? -1 : 1);
+            if (to < 0 || to >= d.pages.length || to === from) break;
+            const [moved] = d.pages.splice(from, 1);
+            d.pages.splice(to, 0, moved);
+            log.push('порядок страниц');
+            break;
+          }
+          case 'reset_box': {
+            const block = findBlock(d, String(action.id ?? ''));
+            if (!block) break;
+            delete block.box;
+            touched.push(block.id);
+            log.push('форма блока сброшена');
+            break;
+          }
+          case 'reset_project': {
+            const fresh = emptyDoc();
+            const name = String(action.name ?? '').trim();
+            d.name = name || fresh.name;
+            d.theme = fresh.theme;
+            d.pages = fresh.pages;
+            d.current = fresh.current;
+            d.templateId = '';
+            setSelected(null);
+            log.push('начали заново');
+            break;
+          }
           case 'add_page': {
             const name = String(action.name ?? 'Новая страница').trim() || 'Новая страница';
             const used = new Set(d.pages.map((p) => p.slug));
@@ -872,8 +949,37 @@ export default function App() {
           case 'rename_page': {
             const pg = d.pages.find((p) => p.id === action.id);
             if (!pg) break;
-            pg.name = String(action.name ?? pg.name);
-            log.push(`страница → «${pg.name}»`);
+            if (typeof action.name === 'string' && action.name.trim()) pg.name = action.name.trim();
+            if (typeof action.slug === 'string' && action.slug.trim()) {
+              const used = new Set(d.pages.filter((p) => p.id !== pg.id).map((p) => p.slug));
+              pg.slug = uniqueSlug(slugify(action.slug) || pg.slug, used);
+              log.push(`адрес /${pg.slug}`);
+            }
+            log.push(`страница «${pg.name}»`);
+            break;
+          }
+          case 'duplicate_page': {
+            const src = d.pages.find((p) => p.id === action.id);
+            if (!src) break;
+            const used = new Set(d.pages.map((p) => p.slug));
+            const copy: Page = {
+              ...clone(src),
+              id: uid(),
+              name: `${src.name} — копия`,
+              slug: uniqueSlug(`${src.slug || 'page'}-2`, used),
+              blocks: src.blocks.map((b) => ({ ...clone(b), id: uid() })),
+            };
+            const at = d.pages.findIndex((p) => p.id === src.id);
+            d.pages.splice(at + 1, 0, copy);
+            d.current = copy.id;
+            log.push(`⧉ страница «${src.name}»`);
+            break;
+          }
+          case 'rename_site': {
+            const name = String(action.name ?? '').trim();
+            if (!name) break;
+            d.name = name.slice(0, 80);
+            log.push(`сайт «${d.name}»`);
             break;
           }
           case 'delete_page': {
@@ -973,12 +1079,45 @@ export default function App() {
             log.push(`подборка «${look.name}»`);
             break;
           }
+          case 'set_image': {
+            const block = findBlock(d, String(action.id ?? ''));
+            if (!block) {
+              log.push('фото: нет блока');
+              break;
+            }
+            const photo = picks.get(index);
+            const manual = typeof action.url === 'string' ? action.url.trim() : '';
+            const url = manual || photo?.url || '';
+            const title = photo?.title || (typeof action.query === 'string' ? action.query : '');
+            if (!url) {
+              log.push(`фото «${title}» не нашлось`);
+              break;
+            }
+            touched.push(block.id);
+            if (Array.isArray(block.images)) {
+              block.images = [
+                ...(block.images as { url: string; caption: string }[]),
+                { url, caption: title },
+              ];
+              log.push(`+ фото «${title}»`);
+            } else if (typeof block.image === 'string') {
+              block.image = url;
+              log.push(`фото «${title}»`);
+            } else {
+              log.push('фото: блок без картинки');
+            }
+            break;
+          }
           default:
             break;
         }
       }
     });
     if (selectId) setSelected(selectId);
+    if (touched.length) {
+      pendingFlash.current = touched.slice(0, 8);
+      setSelected(touched[0]);
+    }
     return log.slice(0, 8).join(' · ') || 'Готово';
   };
 
@@ -1082,6 +1221,12 @@ export default function App() {
     setWelcome(false);
   };
 
+  const showSlides = () => {
+    setWelcome(false);
+    setSlidesReady(true);
+    setMode('slides');
+  };
+
   const resetProject = () => {
     if (!window.confirm('Очистить все страницы и начать заново с одной пустой страницы?')) return;
     setDoc(emptyDoc());
@@ -1148,6 +1293,29 @@ export default function App() {
           <span className="beta">free</span>
         </div>
 
+        <div className="seg modes" role="tablist" aria-label="Раздел">
+          <button
+            className={mode === 'site' ? 'active' : ''}
+            role="tab"
+            aria-selected={mode === 'site'}
+            title="Конструктор сайтов"
+            onClick={() => setMode('site')}
+          >
+            Сайты
+          </button>
+          <button
+            className={mode === 'slides' ? 'active' : ''}
+            role="tab"
+            aria-selected={mode === 'slides'}
+            title="Презентации на DeepSeek"
+            onClick={showSlides}
+          >
+            Презентации
+          </button>
+        </div>
+
+        {mode === 'site' && (
+          <>
         <button className="icon-btn only-narrow" title="Страницы, шаблоны и блоки" onClick={() => setDrawer(drawer === 'rail' ? null : 'rail')}>
           {icons.panels}
         </button>
@@ -1215,9 +1383,20 @@ export default function App() {
         <button className="icon-btn only-narrow" title="Свойства блока" onClick={() => setDrawer(drawer === 'insp' ? null : 'insp')}>
           {icons.sliders}
         </button>
+          </>
+        )}
+
+        {mode === 'slides' && (
+          <>
+            <div className="spacer" />
+            <a className="btn ghost" href="slides.html" target="_blank" rel="noopener noreferrer">
+              Открыть отдельно
+            </a>
+          </>
+        )}
       </header>
 
-      <div className="body">
+      <div className="body" hidden={mode !== 'site'}>
         <aside className={`rail ${drawer === 'rail' ? 'open' : ''}`}>
           <div className="rail-search">
             <input
@@ -1458,7 +1637,7 @@ export default function App() {
               </>
             )}
 
-            {tab === 'ai' && <AiPanel doc={doc} onActions={runAiActions} />}
+            {tab === 'ai' && <AiPanel doc={doc} onActions={runAiActions} onFocus={selectBlock} />}
 
             {tab === 'fonts' && (
               <>
@@ -1674,6 +1853,7 @@ export default function App() {
                     srcDoc={html}
                     style={{ height: frameH }}
                     sandbox="allow-scripts allow-same-origin allow-popups"
+                    onLoad={flashChanges}
                   />
                 </div>
                 <p className="canvas-hint">
@@ -1716,6 +1896,7 @@ export default function App() {
                   onPatch={patchBlock}
                   onReset={() => patchBlock('box', undefined)}
                 />
+                <StockPicker block={selectedBlock} onSet={patchBlock} />
                 {Object.entries(selectedBlock)
                   .filter(([k]) => !['id', 'type', 'box', 'cols', 'showPages'].includes(k))
                   .map(([k, v]) => (
@@ -1756,7 +1937,17 @@ export default function App() {
         </aside>
       </div>
 
-      {welcome && (
+      <div className="slides-embed" hidden={mode !== 'slides'}>
+        {slidesReady && (
+          <iframe
+            title="Slides AI — презентации"
+            src="slides.html"
+            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads"
+          />
+        )}
+      </div>
+
+      {welcome && mode === 'site' && (
         <div className="welcome">
           <div className="welcome-card">
             <div className="welcome-head">
@@ -1798,6 +1989,9 @@ export default function App() {
               <button className="btn ghost big" onClick={openAi}>
                 ✦ ИИ-ассистент
               </button>
+              <button className="btn ghost big" onClick={showSlides}>
+                ✦ Презентации (Slides AI)
+              </button>
             </div>
             {doc.pages.some((p) => p.blocks.length > 0) && (
               <button className="welcome-resume" onClick={() => setWelcome(false)}>
@@ -1806,6 +2000,12 @@ export default function App() {
             )}
             <p className="welcome-note">
               Черновик сохраняется в этом браузере автоматически. Экспорт — кнопка «Скачать HTML» сверху.
+            </p>
+            <p className="welcome-contact">
+              Вопросы и идеи:{" "}
+              <a href="https://t.me/w123ker" target="_blank" rel="noopener noreferrer">
+                Telegram @w123ker
+              </a>
             </p>
           </div>
         </div>

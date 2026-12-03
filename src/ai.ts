@@ -71,7 +71,7 @@ export const AI_PROVIDERS: AiProvider[] = [
       'meta-llama/llama-3.3-70b-instruct:free',
       'google/gemini-2.0-flash-exp:free',
     ],
-    hint: 'У OpenRouter есть модели с суффиксом :free — они не тратят деньги. Нужен ключ OpenRouter.',
+    hint: 'Войдите в один клик кнопкой ниже — OpenRouter выдаст ключ без карты, деньги не нужны. Можно и вставить свой ключ: модели с суффиксом :free не тратят деньги.',
     free: true,
   },
   {
@@ -152,6 +152,8 @@ export type AiResult = {
   reply: string;
   actions: AiAction[];
   plan: string[];
+  /** Расширенный запрос из первого прохода — показываем пользователю. */
+  expanded?: string;
 };
 
 export type ChatMessage = { role: 'user' | 'assistant'; content: string };
@@ -171,7 +173,7 @@ export function systemPrompt(doc: SiteDoc): string {
   const fonts = FONTS.map((f) => f.family).join(', ');
   const palettes = PALETTES.map((p) => p.name).join(', ');
 
-  return `Ты — ИИ-ассистент визуального конструктора сайтов «Реактор». Ты работаешь ВМЕСТЕ с человеком, а не вместо него: предлагаешь план, делаешь один шаг за раз и ждёшь, пока пользователь проверит и применит его. У тебя есть доступ к страницам, блокам, текстам, оформлению и теме, но каждое действие пользователь утверждает сам.
+  return `Ты — ИИ-ассистент визуального конструктора сайтов «Реактор». Ты работаешь ВМЕСТЕ с человеком, а не вместо него: предлагаешь план, делаешь один шаг за раз и ждёшь, пока пользователь проверит и применит его. Ты покрываешь весь интерфейс: всё, что человек может сделать сам, ты можешь сделать действием — создать, переименовать, скопировать, удалить, переключить страницы и сменить их адреса, добавить, изменить, переместить, продублировать и удалить блоки, настроить тему, готовые стили, палитры, шрифты, шаблоны, подборки, стоковые фото и название сайта. Каждое действие пользователь проверяет и применяет сам.
 
 ФОРМАТ ОТВЕТА — только валидный JSON без markdown и без пояснений вокруг:
 {"reply":"что предлагаешь на этом шаге и что изменится (1-3 предложения)","plan":["шаг 1","шаг 2","шаг 3"],"actions":[{"op":"..."}]}
@@ -182,16 +184,22 @@ export function systemPrompt(doc: SiteDoc): string {
 {"op":"delete_block","id":"..."}
 {"op":"duplicate_block","id":"..."}
 {"op":"move_block","id":"...","dir":-1} — или "to": 2 (индекс).
+{"op":"move_page","id":"...","dir":-1} — порядок страниц в меню: -1 выше, 1 ниже, или "to": 2 (индекс).
+{"op":"reset_box","id":"..."} — сбросить форму и размер блока (ширину, фон, отступы) к стандартным.
+{"op":"reset_project","name":"Новый сайт"} — начать заново: все страницы очищаются до одной пустой, тема возвращается к исходной. Только если пользователь прямо просит начать с нуля.
 {"op":"add_page","name":"О нас"} — новая пустая страница.
-{"op":"rename_page","id":"...","name":"..."}
+{"op":"rename_page","id":"...","name":"...","slug":"about"} — переименовать страницу и/или её адрес: можно передать только name или только slug.
+{"op":"duplicate_page","id":"..."} — копия страницы со всеми блоками.
 {"op":"delete_page","id":"..."}
 {"op":"set_page","id":"..."} — переключить видимую страницу.
+{"op":"rename_site","name":"Название сайта"} — название всего сайта.
 {"op":"set_theme","patch":{"accent":"#7c5cff","radius":18}} — точечные правки темы.
 {"op":"apply_style","id":"noir-lime"} — готовый стиль из библиотеки (палитра+шрифты+радиусы).
 {"op":"apply_palette","name":"Мята"} — только цвета из библиотеки палитр.
 {"op":"set_fonts","heading":"Playfair Display","body":"Manrope"} — только шрифты из списка FONTS.
 {"op":"apply_template","id":"cafe"} — заменить ВЕСЬ сайт шаблоном из библиотеки (осторожно, удаляет текущие страницы).
 {"op":"apply_look","id":"quiet-saas"} — ЛУЧШИЙ вариант, когда просят сделать сайт с нуля: подборка = шаблон + подобранный стиль.
+{"op":"set_image","id":"id блока","query":"coffee shop interior"} — подобрать бесплатное стоковое фото в интернете (Openverse, Викисклад) и поставить его в поле image; для галереи добавит ещё одно фото в images. query — по-английски, 1–4 слова. Можно вызвать несколько раз, чтобы наполнить галерею.
 
 ОФОРМЛЕНИЕ БЛОКА через update_block:
 box.width — ширина 30–100 (%); box.maxw — макс. ширина px; box.minh — мин. высота px; box.radius — скругление px; box.bg — "none" | "surface" | "accent" | "#hex"; box.shadow — true/false; box.align — "left" | "center" | "right"; box.padt/box.padb — отступы px.
@@ -206,6 +214,7 @@ cols — число колонок для сеток (features, gallery, stats, 
 - Используй только type из каталога и id из текущего документа. Не придумывай id.
 - Новые блоки создаются через add_block, и всё их содержимое сразу передаётся в data (title, subtitle, items, people, plans, logos и т. д.). id новых блоков ты не знаешь, поэтому не меняй их через update_block.
 - ИСПОЛЬЗУЙ ТОЛЬКО элементы библиотеки: type блоков, id шаблонов, стилей и подборок, названия шрифтов и палитр. Не выдумывай свои типы, шрифты, палитры или id — такие действия будут отклонены.
+- ФОТО: не придумывай ссылки и не вставляй случайные URL (picsum, unsplash). Бесплатные стоковые фото подбирай только через set_image с английским запросом — сайт сам найдёт и поставит картинку.
 - Шрифты меняются только через set_fonts и только названиями из списка ниже. Палитры — только через apply_palette по точному имени.
 - В reply объясняй простыми словами, что именно изменится на этом шаге и что будет на следующем.
 - Не больше 3 действий в ответе. Пиши кратко и по делу, без обещаний и извинений.
@@ -230,6 +239,24 @@ ${palettes}
 
 ТЕКУЩИЙ ДОКУМЕНТ (JSON):
 ${JSON.stringify(doc)}`;
+}
+
+/* ----------------------------- first pass prompt ---------------------------- */
+
+/** Первый проход: короткую фразу превращаем в подробное задание для исполнителя. */
+export function expanderPrompt(doc: SiteDoc): string {
+  const pages = doc.pages.map((p) => `«${p.name}»`).join(', ');
+  return `Ты — редактор запросов для визуального конструктора сайтов «Реактор». Перепиши запрос пользователя в подробное и однозначное задание для исполнителя: что за сайт, для кого, какое настроение и структура, какие тексты и что настроить в оформлении.
+
+ПРАВИЛА:
+- Верни ТОЛЬКО текст задания на русском: 2–6 предложений, обычным текстом. Без JSON, markdown, заголовков и списков действий.
+- Оформление — только средствами библиотеки конструктора. Не выдумывай свои шрифты, палитры, шаблоны и id.
+- Не раздувай задачу до «сделай весь сайт сразу»: если запрос широкий, подробно опиши первый небольшой шаг и одной фразой — что логично сделать дальше.
+- Если пользователь пишет «продолжай», «дальше», «ок», по предыдущим сообщениям пойми, какой шаг уже сделан, и разверни следующий.
+- Не задавай вопросов и не проси уточнений: если чего-то не хватает, выбери разумный вариант сам и опиши его.
+- Фото описывай английским поисковым запросом: сайт подберёт стоковое фото из бесплатной библиотеки.
+
+Страницы сейчас: ${pages || 'одна страница'}.`;
 }
 
 /* -------------------------------- transport -------------------------------- */
@@ -296,20 +323,24 @@ function friendlyError(status: number, body: string): string {
   return message ? `Ошибка провайдера (${status}): ${message.slice(0, 180)}` : `Ошибка провайдера (${status}).`;
 }
 
-export async function askAi(
-  config: AiConfig,
-  doc: SiteDoc,
-  history: ChatMessage[],
-  text: string,
-  signal?: AbortSignal
-): Promise<AiResult> {
+type PromptPass = {
+  prompt: string;
+  history: ChatMessage[];
+  text: string;
+  signal?: AbortSignal;
+  json: boolean;
+};
+
+async function sendPrompt(config: AiConfig, pass: PromptPass): Promise<string> {
   const provider = providerById(config.provider);
   if (provider.needsKey && !config.apiKey.trim()) {
     throw new Error(`Для «${provider.name}» нужен API-ключ. Добавьте его в настройках подключения.`);
   }
   const model = config.model.trim() || provider.models[0];
-  const prompt = systemPrompt(doc);
-  const trimmedHistory = history.slice(-6);
+  const prompt = pass.prompt;
+  const text = pass.text;
+  const signal = pass.signal;
+  const trimmedHistory = pass.history.slice(-6);
   let content = '';
 
   if (config.provider === 'gemini') {
@@ -329,7 +360,11 @@ export async function askAi(
           })),
           { role: 'user', parts: [{ text }] },
         ],
-        generationConfig: { temperature: 0.2, maxOutputTokens: 4096 },
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 4096,
+          ...(pass.json ? { responseMimeType: 'application/json' } : {}),
+        },
       }),
     });
     const bodyText = await res.text();
@@ -364,7 +399,7 @@ export async function askAi(
       temperature: config.provider === 'pollinations' ? 0.25 : 0.2,
       max_tokens: 4096,
     };
-    if (config.provider !== 'pollinations') body.response_format = { type: 'json_object' };
+    if (pass.json && config.provider !== 'pollinations') body.response_format = { type: 'json_object' };
 
     const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal });
     const bodyText = await res.text();
@@ -379,9 +414,59 @@ export async function askAi(
   }
 
   if (!content) throw new Error('Модель вернула пустой ответ. Попробуйте ещё раз или выберите другую модель.');
+  return content;
+}
+
+/* ------------------------------ two-step pass ------------------------------ */
+
+/** Первый проход: расширяем запрос в подробное задание, без JSON и действий. */
+export async function expandPrompt(
+  config: AiConfig,
+  doc: SiteDoc,
+  history: ChatMessage[],
+  text: string,
+  signal?: AbortSignal
+): Promise<string> {
+  const content = await sendPrompt(config, {
+    prompt: expanderPrompt(doc),
+    history,
+    text,
+    signal,
+    json: false,
+  });
+  return content.trim().slice(0, 1800);
+}
+
+export async function askAi(
+  config: AiConfig,
+  doc: SiteDoc,
+  history: ChatMessage[],
+  text: string,
+  signal?: AbortSignal,
+  onStage?: (stage: string) => void
+): Promise<AiResult> {
+  // Проход 1 — модель разворачивает запрос. Если он не удался, работаем с исходным текстом.
+  onStage?.('Проход 1 из 2: расширяю запрос…');
+  let expanded = '';
+  try {
+    expanded = await expandPrompt(config, doc, history, text, signal);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+  }
+
+  // Проход 2 — новая сессия: без истории чата, только расширенное задание и текущий документ.
+  onStage?.('Проход 2 из 2: собираю шаг в новой сессии…');
+  const content = await sendPrompt(config, {
+    prompt: `${systemPrompt(doc)}\n\nВАЖНО: это новая сессия, истории чата нет. Всё, что уже сделано, видно в ТЕКУЩЕМ ДОКУМЕНТЕ выше — не дублируй существующие блоки.`,
+    history: [],
+    text: expanded || text,
+    signal,
+    json: true,
+  });
+
   const parsed = parseJsonLoose(content);
-  if (parsed) return parsed;
-  return { reply: content.slice(0, 1200), actions: [], plan: [] };
+  const result: AiResult = parsed ?? { reply: content.slice(0, 1200), actions: [], plan: [] };
+  return expanded ? { ...result, expanded } : result;
 }
 
 /* ---------------------------- human descriptions --------------------------- */
@@ -432,6 +517,18 @@ const findInDoc = (doc: SiteDoc, id: unknown) => {
   return null;
 };
 
+/** Читает текущее значение поля по пути вида "items.0.title" — для «было → стало». */
+const getPath = (obj: unknown, path: string): unknown => {
+  let cur: unknown = obj;
+  for (const key of path.split('.')) {
+    if (!cur || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string, unknown>)[key];
+  }
+  return cur;
+};
+
+const short = (text: string, max = 48): string => (text.length > max ? `${text.slice(0, max)}…` : text);
+
 /** Короткое описание действия для карточки подтверждения. */
 export function describeAction(action: AiAction, doc: SiteDoc): string {
   const pageName = typeof action.page === 'string'
@@ -447,9 +544,13 @@ export function describeAction(action: AiAction, doc: SiteDoc): string {
       const name = found ? `«${blockName(found.block.type)}»` : 'блок';
       const path = typeof action.path === 'string' ? fieldLabel(action.path) : 'поле';
       const value = action.value;
+      const before = found && typeof action.path === 'string' ? getPath(found.block, action.path) : undefined;
+      if (typeof value === 'string' && value.trim() && typeof before === 'string' && before.trim()) {
+        return `Изменить ${name}: ${path}: «${short(before.trim())}» → «${short(value.trim())}»`;
+      }
       const preview =
         typeof value === 'string' && value.trim()
-          ? ` → «${value.length > 60 ? `${value.slice(0, 60)}…` : value}»`
+          ? ` → «${short(value.trim(), 60)}»`
           : typeof value === 'number'
             ? ` → ${value}`
             : '';
@@ -465,12 +566,36 @@ export function describeAction(action: AiAction, doc: SiteDoc): string {
     }
     case 'move_block':
       return `Передвинуть блок ${Number(action.dir) === -1 ? 'выше' : 'ниже'}`;
+    case 'move_page': {
+      const page = doc.pages.find((p) => p.id === action.id);
+      const where = page ? ` «${page.name}»` : '';
+      return typeof action.to === 'number'
+        ? `Поставить страницу${where} на ${action.to + 1}-е место`
+        : `Передвинуть страницу${where} ${Number(action.dir) === -1 ? 'выше' : 'ниже'}`;
+    }
+    case 'reset_box': {
+      const found = findInDoc(doc, action.id);
+      return `Сбросить форму и размер блока${found ? ` «${blockName(found.block.type)}»` : ''}`;
+    }
+    case 'reset_project':
+      return `Начать заново: очистить все страницы до одной пустой`;
     case 'add_page':
       return `Добавить страницу «${String(action.name ?? 'Новая страница')}»`;
     case 'rename_page': {
       const page = doc.pages.find((p) => p.id === action.id);
-      return `Переименовать страницу «${page?.name ?? ''}» → «${String(action.name ?? '')}»`;
+      const name = typeof action.name === 'string' && action.name.trim() ? action.name.trim() : '';
+      const slug = typeof action.slug === 'string' && action.slug.trim() ? action.slug.trim() : '';
+      if (name && slug) return `Страница «${page?.name ?? ''}» → «${short(name, 60)}», адрес /${slug}`;
+      if (name) return `Переименовать страницу «${page?.name ?? ''}» → «${short(name, 60)}»`;
+      if (slug) return `Адрес страницы «${page?.name ?? ''}» → /${slug}`;
+      return `Страница «${page?.name ?? ''}» без изменений`;
     }
+    case 'duplicate_page': {
+      const page = doc.pages.find((p) => p.id === action.id);
+      return `Скопировать страницу${page ? ` «${page.name}»` : ''} со всеми блоками`;
+    }
+    case 'rename_site':
+      return `Название сайта → «${short(String(action.name ?? ''), 60)}»`;
     case 'delete_page': {
       const page = doc.pages.find((p) => p.id === action.id);
       return `Удалить страницу${page ? ` «${page.name}»` : ''}`;
@@ -506,6 +631,14 @@ export function describeAction(action: AiAction, doc: SiteDoc): string {
       return look
         ? `Применить подборку «${look.name}» (шаблон + стиль)`
         : `Применить подборку ${String(action.id)} (нет в библиотеке)`;
+    }
+    case 'set_image': {
+      const found = findInDoc(doc, action.id);
+      const query = typeof action.query === 'string' && action.query.trim() ? action.query.trim() : '';
+      const where = found ? ` в блок «${blockName(found.block.type)}»` : '';
+      return query
+        ? `Подобрать стоковое фото «${query}» в интернете${where}`
+        : `Поставить фото по ссылке${where}`;
     }
     default:
       return `Действие ${action.op}`;

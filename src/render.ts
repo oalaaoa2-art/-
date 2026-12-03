@@ -762,6 +762,7 @@ ${
 [data-field]:focus-visible{outline:2px solid ${rgba(t.accent, 0.9)}}
 [data-bid]:hover{outline:1.5px dashed ${rgba(t.accent, 0.55)};outline-offset:-1px}
 .sel,.sel:hover{outline:2px solid #6366f1;outline-offset:-2px}
+.flash{outline:3px solid #38e08a !important;outline-offset:-3px;box-shadow:0 0 0 6px ${rgba('#38e08a', 0.16)}}
 body{padding-bottom:0}
 `
     : ''
@@ -780,6 +781,12 @@ const editorScript = `
     var el=document.querySelector('[data-bid="'+id+'"]');
     if(el)el.classList.add('sel');
   }
+  function flash(id){
+    var el=document.querySelector('[data-bid="'+id+'"]');
+    if(!el)return;
+    el.classList.add('flash');
+    setTimeout(function(){el.classList.remove('flash')},1700);
+  }
   function report(){send({type:'height',value:document.documentElement.scrollHeight})}
   var fields=document.querySelectorAll('[data-field]');
   for(var i=0;i<fields.length;i++){
@@ -789,6 +796,7 @@ const editorScript = `
   window.addEventListener('message',function(e){
     var d=e.data||{};
     if(d.type==='highlight')mark(d.id);
+    if(d.type==='flash')flash(d.id);
     if(d.type==='scrollTo'){
       var el=document.querySelector('[data-bid="'+d.id+'"]');
       if(el)el.scrollIntoView({block:'center',behavior:'smooth'});

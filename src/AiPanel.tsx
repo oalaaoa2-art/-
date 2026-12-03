@@ -11,6 +11,12 @@ import {
   type AiProviderId,
   type ChatMessage,
 } from './ai';
+import {
+  OPENROUTER_FREE_MODEL,
+  openRouterFinishLogin,
+  openRouterLoginUrl,
+  openRouterPending,
+} from './openrouter';
 import type { SiteDoc } from './types';
 import { BLOCK_LABELS, LOOKBOOK, STYLE_PRESETS, TEMPLATES } from './templates';
 import { FONTS } from './fonts';
@@ -18,6 +24,7 @@ import { FONTS } from './fonts';
 type Entry = ChatMessage & {
   plan?: string[];
   actions?: AiAction[];
+  expanded?: string;
   status?: 'pending' | 'applied' | 'skipped';
   note?: string;
 };
@@ -32,9 +39,11 @@ const QUICK = [
 export default function AiPanel({
   doc,
   onActions,
+  onFocus,
 }: {
   doc: SiteDoc;
-  onActions: (actions: AiAction[]) => string;
+  onActions: (actions: AiAction[]) => string | Promise<string>;
+  onFocus?: (id: string) => void;
 }) {
   const [config, setConfig] = useState<AiConfig>(loadAiConfig);
   const [setup, setSetup] = useState(() => !loadAiConfig().apiKey && providerById(loadAiConfig().provider).needsKey);
@@ -42,7 +51,16 @@ export default function AiPanel({
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [stage, setStage] = useState('');
+  const [orBusy, setOrBusy] = useState(false);
   const chatRef = useRef<HTMLDivElement | null>(null);
+
+  /** Сколько шагов уже применено или пропущено до сообщения с индексом index. */
+  const doneSteps = (index: number) =>
+    messages
+      .slice(0, index)
+      .filter((m) => m.role === 'assistant' && (m.status === 'applied' || m.status === 'skipped'))
+      .length;
 
   const provider = useMemo(() => providerById(config.provider), [config.provider]);
   const ready = !provider.needsKey || !!config.apiKey.trim();
@@ -56,7 +74,60 @@ export default function AiPanel({
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, busy]);
 
+  // Вернулись со страницы разрешения OpenRouter — меняем код на ключ.
+  useEffect(() => {
+    if (!openRouterPending()) return;
+    let alive = true;
+    setSetup(true);
+    setOrBusy(true);
+    setStage('Вход через OpenRouter: получаю ключ…');
+    openRouterFinishLogin()
+      .then((key) => {
+        if (!alive) return;
+        setConfig((prev) => ({ ...prev, provider: 'openrouter', apiKey: key, model: OPENROUTER_FREE_MODEL }));
+        setSetup(false);
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: 'assistant',
+            content:
+              'Вход через OpenRouter выполнен — ключ сохранён только в этом браузере. Можно просить изменения: модели с суффиксом :free бесплатны.',
+          },
+        ]);
+      })
+      .catch((e) => {
+        if (alive) setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!alive) return;
+        setStage('');
+        setOrBusy(false);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const patch = (next: Partial<AiConfig>) => setConfig((prev) => ({ ...prev, ...next }));
+
+  const loginOpenRouter = async () => {
+    setError('');
+    setOrBusy(true);
+    try {
+      const url = await openRouterLoginUrl();
+      location.assign(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setOrBusy(false);
+    }
+  };
+
+  // Кнопка входа в шапке: сразу ведёт на OpenRouter, а ошибку показывает в настройках.
+  const quickLogin = async () => {
+    setSetup(true);
+    await loginOpenRouter();
+  };
 
   const chooseProvider = (id: AiProviderId) => {
     const p = providerById(id);
@@ -89,10 +160,10 @@ export default function AiPanel({
     ]);
     setBusy(true);
     try {
-      const result = await askAi(config, doc, history, prompt);
+      const result = await askAi(config, doc, history, prompt, undefined, setStage);
       const actions = result.actions;
       if (actions.length && !config.stepMode) {
-        const note = onActions(actions);
+        const note = await onActions(actions);
         setMessages((prev) => [
           ...prev,
           {
@@ -100,6 +171,7 @@ export default function AiPanel({
             content: result.reply || 'Готово — применил шаг.',
             plan: result.plan,
             actions,
+            expanded: result.expanded,
             status: 'applied',
             note: note || undefined,
           },
@@ -114,6 +186,7 @@ export default function AiPanel({
               (actions.length ? 'Проверьте шаг и примените его.' : 'Не понял задачу. Сформулируйте иначе.'),
             plan: result.plan,
             actions,
+            expanded: result.expanded,
             status: actions.length ? 'pending' : undefined,
           },
         ]);
@@ -121,14 +194,15 @@ export default function AiPanel({
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      setStage('');
       setBusy(false);
     }
   };
 
-  const applyEntry = (index: number) => {
+  const applyEntry = async (index: number) => {
     const entry = messages[index];
     if (!entry?.actions?.length) return;
-    const note = onActions(entry.actions);
+    const note = await onActions(entry.actions);
     setMessages((prev) =>
       prev.map((m, i) =>
         i === index ? { ...m, status: 'applied', note: note || 'Готово' } : m
@@ -149,6 +223,24 @@ export default function AiPanel({
           <span className="ai-mark">✦</span>
           <span>ИИ-ассистент</span>
         </div>
+        {config.apiKey ? (
+          <button
+            className="ai-signed"
+            title="Ключ сохранён в этом браузере — нажмите, чтобы сменить его"
+            onClick={() => setSetup(true)}
+          >
+            ✓ Вход выполнен
+          </button>
+        ) : (
+          <button
+            className="btn primary ai-login"
+            title="Вход через OpenRouter в один клик — ключ придёт сам"
+            onClick={() => void quickLogin()}
+            disabled={orBusy}
+          >
+            {orBusy ? 'Открываю…' : 'Войти через OpenRouter'}
+          </button>
+        )}
         <button
           className="mini"
           title="Настройки подключения"
@@ -157,6 +249,12 @@ export default function AiPanel({
           ⚙
         </button>
       </div>
+
+      {error && (
+        <div className="ai-error">
+          <strong>Не получилось.</strong> {error}
+        </div>
+      )}
 
       {setup && (
         <div className="ai-setup">
@@ -178,9 +276,23 @@ export default function AiPanel({
             ))}
           </div>
           <p className="hint">{provider.hint}</p>
+          {config.provider === 'openrouter' && (
+            <>
+              <button className="btn primary wide" onClick={() => void loginOpenRouter()} disabled={orBusy}>
+                {orBusy && !ready ? 'Завершаю вход…' : 'Войти через OpenRouter'}
+              </button>
+              <p className="hint">
+                Один клик: OpenRouter попросит разрешение и вернёт вас сюда, а ключ сохранится в браузере. Нужен
+                опубликованный сайт по https — в скачанном HTML вставьте ключ вручную. Эта же кнопка всегда есть
+                в шапке панели.
+              </p>
+            </>
+          )}
           {provider.needsKey && (
             <label className="fld">
-              <span>API-ключ {provider.name}</span>
+              <span>
+                {config.provider === 'openrouter' ? 'или вставьте API-ключ вручную' : `API-ключ ${provider.name}`}
+              </span>
               <input
                 type="password"
                 value={config.apiKey}
@@ -250,6 +362,9 @@ export default function AiPanel({
             <span className="ai-status-name">
               {provider.name} · {config.model}
             </span>
+            <span className="ai-twopass" title="Запрос сначала расширяется, а затем повторно уходит в новую сессию модели">
+              2 прохода
+            </span>
             <button
               className={`ai-mode ${config.stepMode ? 'on' : ''}`}
               title="Ассистент предлагает шаг, а вы применяете его сами"
@@ -285,11 +400,22 @@ export default function AiPanel({
             {messages.map((m, i) => (
               <div key={i} className={`ai-msg ${m.role}`}>
                 <div className="ai-bubble">{m.content}</div>
+                {m.role === 'assistant' && m.expanded && (
+                  <details className="ai-expanded">
+                    <summary>Как я понял запрос</summary>
+                    <p>{m.expanded}</p>
+                  </details>
+                )}
                 {m.role === 'assistant' && m.plan && m.plan.length > 1 && (
                   <ol className="ai-plan">
-                    {m.plan.map((step, j) => (
-                      <li key={j}>{step}</li>
-                    ))}
+                    {m.plan.map((step, j) => {
+                      const done = doneSteps(i);
+                      return (
+                        <li key={j} className={j < done ? 'done' : j === done ? 'now' : ''}>
+                          {step}
+                        </li>
+                      );
+                    })}
                   </ol>
                 )}
                 {m.role === 'assistant' && !!m.actions?.length && (
@@ -303,12 +429,23 @@ export default function AiPanel({
                     </div>
                     <ul className="ai-step-list">
                       {m.actions.map((action, k) => (
-                        <li key={k}>{describeAction(action, doc)}</li>
+                        <li key={k}>
+                          <span>{describeAction(action, doc)}</span>
+                          {onFocus && typeof action.id === 'string' && action.id && (
+                            <button
+                              className="mini"
+                              title="Показать блок на сайте"
+                              onClick={() => onFocus(action.id as string)}
+                            >
+                              ◎
+                            </button>
+                          )}
+                        </li>
                       ))}
                     </ul>
                     {m.status === 'pending' || !m.status ? (
                       <div className="ai-step-btns">
-                        <button className="btn primary sm" onClick={() => applyEntry(i)}>
+                        <button className="btn primary sm" onClick={() => void applyEntry(i)}>
                           Применить шаг
                         </button>
                         <button className="btn ghost sm" onClick={() => skipEntry(i)}>
@@ -331,12 +468,7 @@ export default function AiPanel({
             ))}
             {busy && (
               <div className="ai-msg assistant">
-                <div className="ai-bubble thinking">Думаю…</div>
-              </div>
-            )}
-            {error && (
-              <div className="ai-error">
-                <strong>Не получилось.</strong> {error}
+                <div className="ai-bubble thinking">{stage || 'Думаю…'}</div>
               </div>
             )}
           </div>
@@ -364,8 +496,8 @@ export default function AiPanel({
           </div>
           <p className="hint">
             {provider.id === 'pollinations'
-              ? 'Pollinations работает без ключа, но отвечает медленнее и может ошибаться в сложных задачах.'
-              : 'Запросы идут напрямую выбранному провайдеру из вашего браузера.'}
+              ? 'Pollinations работает без ключа, но отвечает медленнее. Каждое сообщение — два запроса (расширение и шаг), поэтому бесплатный лимит расходуется быстрее.'
+              : 'Запросы идут напрямую выбранному провайдеру из вашего браузера. Каждое сообщение — два запроса (расширение и шаг).'}
           </p>
         </>
       )}
