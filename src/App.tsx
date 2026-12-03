@@ -552,10 +552,12 @@ export default function App() {
     window.location.hash === '#slides' ? 'slides' : 'site',
   );
   const [slidesReady, setSlidesReady] = useState(() => window.location.hash === '#slides');
+  const [slidesInfo, setSlidesInfo] = useState({ count: 0, status: 'Ожидание', busy: false, logged: false });
 
   const docRef = useRef(doc);
   docRef.current = doc;
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const slidesRef = useRef<HTMLIFrameElement | null>(null);
   const past = useRef<SiteDoc[]>([]);
   const future = useRef<SiteDoc[]>([]);
   const dragFrom = useRef(-1);
@@ -566,6 +568,30 @@ export default function App() {
   useEffect(() => {
     loadAllFonts();
   }, []);
+
+  /* Режим презентаций живет в iframe и сообщает о своем состоянии сюда. */
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== location.origin) return;
+      const data = event.data as
+        | { source?: string; type?: string; count?: number; status?: string; busy?: boolean; logged?: boolean }
+        | null;
+      if (!data || data.source !== 'slidesai' || data.type !== 'state') return;
+      setSlidesInfo({
+        count: Number(data.count) || 0,
+        status: typeof data.status === 'string' && data.status ? data.status : 'Ожидание',
+        busy: !!data.busy,
+        logged: !!data.logged,
+      });
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  /* Кнопки шапки управляют презентациями: PDF, PPTX, настройки. */
+  const slidesAction = (action: 'pdf' | 'pptx' | 'settings' | 'new') => {
+    slidesRef.current?.contentWindow?.postMessage({ source: 'reactor', action }, location.origin);
+  };
 
   useEffect(() => {
     setSaved(false);
@@ -1388,7 +1414,30 @@ export default function App() {
 
         {mode === 'slides' && (
           <>
+            <span className="slides-state" title="Состояние презентаций">
+              {slidesInfo.busy ? slidesInfo.status : slidesInfo.count ? `${slidesInfo.count} слайдов · ${slidesInfo.status}` : slidesInfo.status}
+            </span>
             <div className="spacer" />
+            <button
+              className="btn ghost"
+              onClick={() => slidesAction('pdf')}
+              disabled={!slidesInfo.count}
+              title="Сохранить презентацию в PDF"
+            >
+              PDF
+            </button>
+            <button
+              className="btn ghost"
+              onClick={() => slidesAction('pptx')}
+              disabled={!slidesInfo.count}
+              title="Сохранить презентацию в PowerPoint"
+            >
+              PPTX
+            </button>
+            <button className="btn ghost" onClick={() => slidesAction('settings')} title="Ключ и модель ИИ">
+              <span className="help-mark">⚙</span>
+              Настройки
+            </button>
             <a className="btn ghost" href="slides.html" target="_blank" rel="noopener noreferrer">
               Открыть отдельно
             </a>
@@ -1939,7 +1988,7 @@ export default function App() {
 
       <div className="slides-embed" hidden={mode !== 'slides'}>
         {slidesReady && (
-          <iframe title="Slides AI — презентации" src="slides.html" />
+          <iframe ref={slidesRef} title="Презентации — Реактор" src="slides.html" />
         )}
       </div>
 
@@ -1986,7 +2035,7 @@ export default function App() {
                 ✦ ИИ-ассистент
               </button>
               <button className="btn ghost big" onClick={showSlides}>
-                ✦ Презентации (Slides AI)
+                ✦ Презентации
               </button>
             </div>
             {doc.pages.some((p) => p.blocks.length > 0) && (

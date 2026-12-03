@@ -1,18 +1,23 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Slides AI — презентации на DeepSeek</title><meta name="color-scheme" content="light dark">
+<title>Реактор — презентации</title><meta name="color-scheme" content="dark">
+<script>window.__emb=self!==top;if(window.__emb)document.documentElement.className='embed'</script>
 <style>
-:root{--bg:#f3f4fb;--panel:#fff;--panel2:#f7f8fd;--line:#e4e6f2;--tx:#15172b;--mut:#6b7090;--ac:#6366f1;--ac2:#8b5cf6;--ok:#10b981;--sh:0 1px 2px #0a0a2a0d,0 10px 28px -10px #0a0a2a26;--r:16px}
-@media(prefers-color-scheme:dark){:root{--bg:#0c0d19;--panel:#161828;--panel2:#1d2034;--line:#292c46;--tx:#eceefb;--mut:#8f94b8;--sh:0 1px 2px #0006,0 10px 28px -10px #000a}}
+/* Один дизайн с конструктором сайтов: те же палитра, радиусы и тени. */
+:root{--bg:#0c0d19;--shell:#0c0d19;--panel:#161828;--panel2:#1d2034;--line:#292c46;--line2:#353a5c;--tx:#eceefb;--mut:#8f94b8;--dim:#8f94b8;--ac:#6366f1;--ac2:#8b5cf6;--ok:#10b981;--sh:0 1px 2px #0006,0 10px 28px -10px #000a;--r:16px;color-scheme:dark}
 *{box-sizing:border-box;scrollbar-width:thin}[hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--tx);
  background:radial-gradient(900px 480px at 8% -10%,#6366f12e,transparent),radial-gradient(800px 480px at 100% 0,#8b5cf626,transparent),var(--bg)}
 .sp{flex:1}
-header{height:62px;display:flex;align-items:center;gap:10px;padding:0 18px}
-.logo{display:flex;align-items:center;gap:10px;font-weight:750;font-size:17px;letter-spacing:-.02em}
-.logo i{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:#fff;font-style:normal;background:linear-gradient(135deg,var(--ac),var(--ac2));box-shadow:0 6px 16px -4px #6366f199}
+header{height:58px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel);position:relative;z-index:60}
+html.embed header{display:none}
+@media(min-width:1101px){html.embed .app{height:100dvh}}
+html.embed #settings{top:14px}
+.logo{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15.5px;letter-spacing:-.02em;padding-right:10px}
+.logo i{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:#fff;font-style:normal;font-size:17px;background:linear-gradient(135deg,var(--ac),var(--ac2));box-shadow:0 6px 20px -8px #6366f1e6}
+.beta{font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;padding:2px 6px;border-radius:5px;border:1px solid var(--line2);color:var(--mut);font-weight:600}
 button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:9px 14px;cursor:pointer;color:#fff;background:linear-gradient(135deg,var(--ac),var(--ac2));box-shadow:0 6px 16px -6px #6366f1aa;transition:.15s}
 button:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.07)}
 button.g{background:var(--panel);color:var(--tx);border:1px solid var(--line);box-shadow:none;font-weight:500}
@@ -26,7 +31,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--ac);box-shadow:0 0 0 
 #settings.open{display:flex}
 label.f{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--mut);font-weight:600}
 .hint{font-size:12px;color:var(--mut)}
-.app{height:calc(100dvh - 62px);display:grid;grid-template-columns:196px minmax(0,1fr) 390px;gap:14px;padding:0 14px 14px}
+.app{height:calc(100dvh - 58px);display:grid;grid-template-columns:196px minmax(0,1fr) 390px;gap:14px;padding:0 14px 14px}
 .rail{overflow:auto;padding:12px}
 .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut);margin:0 0 8px;font-weight:700}
 #grid{display:flex;flex-direction:column;gap:10px;counter-reset:n}
@@ -88,7 +93,7 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
 @media(max-width:700px){.app{grid-template-columns:1fr}.rail{order:2}#grid{flex-direction:row}#grid .th{width:150px}}
 </style></head><body>
 <header>
-  <div class="logo"><i>✦</i>Slides AI</div><div class="sp"></div>
+  <div class="logo"><i>⚛</i>Реактор <span class="beta">презентации</span></div><div class="sp"></div>
   <button class="g" id="pdf" disabled>PDF</button><button class="g" id="pptx" disabled>PPTX</button>
   <button id="hlogin">Войти через OpenRouter</button><button class="g" id="cfg">⚙ Настройки</button>
 </header>
@@ -176,7 +181,7 @@ let slides=[],theme='',shown=[],mainKey='',sel=-1,pinned=false,msgs=[],ctl=null,
 const clean=h=>h.replace(/<script/gi,'<!--').replace(/<\/script>/gi,'-->').replace(/\son\w+\s*=/gi,' data-x=');
 const pageHtml=s=>resolve(`<!doctype html><meta charset=utf-8><style>${BASE_CSS}${theme}</style><div class=slide>${s}</div>`);
 const log=t=>{$('log').textContent+=t+'\n';$('log').scrollTop=1e9};
-const status=t=>$('status').textContent=t;
+function status(t){$('status').textContent=t;postState()}
 
 function fit(){document.querySelectorAll('.th').forEach(t=>t.firstChild.style.transform='scale('+t.clientWidth/1280+')')}
 addEventListener('resize',fit);
@@ -191,8 +196,7 @@ function render(){
   const k=sel>=0?sel+'|'+slides[sel]+theme:'';
   if(k!==mainKey){mainKey=k;$('main').srcdoc=sel>=0?pageHtml(slides[sel]):''}
   $('num').textContent=sel>=0?`Слайд ${sel+1} из ${slides.length}`:'';
-  $('pdf').disabled=$('pptx').disabled=!slides.length;fit();
-}
+    $('pdf').disabled=$('pptx').disabled=!slides.length;fit();postState();}
 $('main').onload=()=>{const d=$('main').contentDocument;if(!d||!d.body)return;d.body.style.cursor='crosshair';
   d.addEventListener('click',e=>{e.preventDefault();const t=e.target,h=t.outerHTML.slice(0,220);
     t.style.outline='3px solid #f59e0b';
@@ -401,7 +405,7 @@ $('t-ai').onclick=()=>tab('ai');$('t-im').onclick=()=>tab('im');
 $('ph').addEventListener('click',()=>tab('im'));addEventListener('drop',()=>tab('im'));$('go').addEventListener('click',()=>tab('ai'));
 $('cfg').onclick=e=>{e.stopPropagation();$('settings').classList.toggle('open')};
 document.addEventListener('click',e=>{if(!e.target.closest('#settings,#cfg'))$('settings').classList.remove('open')});
-if(!$('key').value)$('settings').classList.add('open');
+if(!$('key').value&&!window.__emb)$('settings').classList.add('open');
 $('model').value=localStorage.dsmodel||'deepseek-chat';if(!$('model').value)$('model').value='deepseek-chat';
 $('model').onchange=()=>localStorage.dsmodel=$('model').value;
 $('base').value=localStorage.dsbase||$('base').value;$('base').oninput=()=>localStorage.dsbase=$('base').value;
@@ -412,7 +416,10 @@ new ResizeObserver(fit).observe($('mainwrap'));
 /* ===== v5: вход через OpenRouter (OAuth PKCE) и бесплатные модели ===== */
 const ORB='https://openrouter.ai/api/v1';
 const ORO='slidesai';                 // метка сообщений между окнами
-let prov=localStorage.prov||'ds',orKey=localStorage.orkey||'',orModels=null;
+/* Ключ OpenRouter один на оба режима: вход в конструкторе подходит презентациям и наоборот. */
+function sharedKey(){try{const c=JSON.parse(localStorage.getItem('reactor.ai.v1')||'{}');return c&&c.provider==='openrouter'&&typeof c.apiKey==='string'?c.apiKey:''}catch(e){return''}}
+function shareKey(key){try{const raw=localStorage.getItem('reactor.ai.v1'),c=raw?JSON.parse(raw):null;if(!c||c.provider!=='openrouter')return;c.apiKey=key;localStorage.setItem('reactor.ai.v1',JSON.stringify(c))}catch(e){}}
+let prov=localStorage.prov||(sharedKey()?'or':'ds'),orKey=localStorage.orkey||sharedKey(),orModels=null;
 let orPending='';                      // verifier текущей попытки входа (в памяти страницы)
 const API=()=>prov==='or'
   ?{or:1,base:ORB,key:orKey,extra:{'HTTP-Referer':location.origin,'X-Title':'Slides AI'}}
@@ -430,7 +437,8 @@ async function orLogin(){
   if(!crypto.subtle)throw new Error('браузер не поддерживает безопасный вход. Вставьте ключ вручную');
   const v=b64u(crypto.getRandomValues(new Uint8Array(48)));keepVerifier(v);
   const ch=b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
-  const url='https://openrouter.ai/auth?callback_url='+encodeURIComponent(location.origin+location.pathname)+
+  const back=window.__emb?location.origin+'/slides':location.origin+location.pathname;
+  const url='https://openrouter.ai/auth?callback_url='+encodeURIComponent(back)+
     '&code_challenge='+ch+'&code_challenge_method=S256';
   status('Открываю OpenRouter…');
   const w=window.open(url,'openrouter-login','width=540,height:720');
@@ -460,7 +468,7 @@ async function orExchange(code){
   return j.key;
 }
 function orApplyKey(key){
-  orKey=key;localStorage.orkey=key;prov='or';localStorage.prov='or';dropVerifier();
+  orKey=key;localStorage.orkey=key;prov='or';localStorage.prov='or';dropVerifier();shareKey(key);
   status('Вход выполнен');log('OpenRouter: вход выполнен — ключ хранится только в этом браузере');
   try{$('settings').classList.remove('open')}catch(e){}
   syncProv();
@@ -528,7 +536,7 @@ $('model').onchange=()=>{localStorage[prov==='or'?'ormodel':'dsmodel']=$('model'
     if(e.origin!==location.origin||!e.data||e.data.from!==ORO||!e.data.code)return;
     orFinish(String(e.data.code));
   });
-  syncProv();if(orKey)$('settings').classList.remove('open');
+  syncProv();if(window.__emb||orKey)$('settings').classList.remove('open');
 })();
 
 /* ===== v6: актуальный список моделей, «Авто» и автопереключение при сбоях ===== */
@@ -547,4 +555,30 @@ window.fetch=async(u,o)=>{
     log(`Модель ${body.model} недоступна (${r.status}) — переключаюсь на ${nx}`);
     body.model=nx;lastM=nx;r=await _fetch(u,{...o,body:JSON.stringify(body)})}
   return r};
+/* ===== v7: работа внутри «Реактора» — одна шапка и один вход на два режима ===== */
+const EMB=!!window.__emb;
+function postState(){
+  if(!EMB)return;
+  try{parent.postMessage({source:'slidesai',type:'state',count:slides.length,
+    status:$('status').textContent,provider:prov,logged:!!orKey,busy:$('go').disabled},location.origin)}catch(e){}
+}
+/* Вошли в конструкторе — ключ сразу появляется и здесь. */
+addEventListener('storage',e=>{
+  if(e.key!=='reactor.ai.v1'&&e.key!=='orkey')return;
+  const k=localStorage.orkey||sharedKey();
+  if(!k||k===orKey)return;
+  orKey=k;prov='or';localStorage.prov='or';syncProv();
+  log('Ключ OpenRouter получен из настроек «Реактора»');
+});
+/* Кнопки шапки «Реактора» управляют презентациями. */
+addEventListener('message',e=>{
+  if(e.origin!==location.origin||!e.data||e.data.source!=='reactor')return;
+  const a=e.data.action;
+  if(a==='pdf'&&!$('pdf').disabled)$('pdf').click();
+  else if(a==='pptx'&&!$('pptx').disabled)$('pptx').click();
+  else if(a==='settings')$('settings').classList.toggle('open');
+  else if(a==='new')$('new').click();
+  postState();
+});
+postState();
 </script></body></html>
