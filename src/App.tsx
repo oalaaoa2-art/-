@@ -1430,7 +1430,7 @@ export default function App() {
               className="btn ghost"
               onClick={() => slidesAction('pptx')}
               disabled={!slidesInfo.count}
-              title="Сохранить презентацию в PowerPoint"
+              title="Скачать PowerPoint: текст и фигуры можно править"
             >
               PPTX
             </button>

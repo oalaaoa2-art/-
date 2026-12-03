@@ -107,7 +107,7 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
 </style></head><body>
 <header>
   <div class="logo"><i>⚛</i>Реактор <span class="beta">презентации</span></div><div class="sp"></div>
-  <button class="g" id="pdf" disabled>PDF</button><button class="g" id="pptx" disabled>PPTX</button>
+  <button class="g" id="pdf" disabled>PDF</button><button class="g" id="pptx" disabled title="Скачать PowerPoint: текст и фигуры можно править">PPTX</button>
   <button id="hlogin">Войти через OpenRouter</button><button class="g" id="cfg">⚙ Настройки</button>
 </header>
 <div id="settings" class="card">
@@ -169,7 +169,6 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
 </div>
 <iframe id="measure" sandbox="allow-same-origin"></iframe>
 
-<script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script>
@@ -313,13 +312,106 @@ $('pdf').onclick=()=>{
   document.body.appendChild(f);
   alert('В окне печати выберите «Сохранить как PDF», поля — «Нет», включите «Фоновая графика».');
 };
-$('pptx').onclick=async()=>{const b=$('pptx');b.disabled=true;b.textContent='Собираю…';
+/* ===== v9: PPTX — редактируемые текст, фигуры и фото (а не картинки слайдов) ===== */
+const cssHex=c=>{const m=String(c||'').match(/rgba?\(([^)]+)\)/);if(!m)return null;
+  const p=m[1].split(/[,\s/]+/).map(Number);if(p.length<3||p.slice(0,3).some(isNaN))return null;
+  const a=p.length>3?p[3]:1;if(!(a>.02))return null;
+  return '#'+p.slice(0,3).map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('')};
+const cssAlpha=c=>{const m=String(c||'').match(/rgba?\([^)]+\)/);if(!m)return 0;
+  const p=m[0].slice(5,-1).split(/[,\s/]+/).map(Number);return p.length>3?p[3]:1};
+const gradColor=img=>{const all=(String(img||'').match(/rgba?\([^)]+\)/g)||[]).map(cssHex).filter(Boolean);
+  return all.length?all[Math.floor((all.length-1)/2)]:null};
+/* Переводим готовый слайд в фигуры и текстовые блоки по их настоящим координатам. */
+function domToSlide(doc,pptx){
+  const dv=doc.defaultView,root=doc.querySelector('.slide');if(!root||!dv)return;
+  const s=pptx.addSlide(),cs0=dv.getComputedStyle(root);
+  s.background={color:(cssHex(cs0.backgroundColor)||gradColor(cs0.backgroundImage)||'#ffffff').slice(1)};
+  const N=v=>parseFloat(v)||0,I=px=>+(px/96).toFixed(4);
+  const INLINE=e=>{const c=dv.getComputedStyle(e);
+    return c.display==='inline'&&c.position==='static'&&!cssHex(c.backgroundColor)&&c.backgroundImage==='none'&&
+      N(c.borderTopWidth)<.5&&e.tagName!=='IMG'&&e.tagName!=='SVG'};
+  const ownText=e=>[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim());
+  const allIn=e=>[...e.children].every(INLINE);
+  const isText=e=>ownText(e)?allIn(e):([...e.children].length>0&&allIn(e)&&!!(e.innerText||'').trim());
+  const rot=e=>{const t=dv.getComputedStyle(e).transform;if(!t||t==='none')return 0;
+    const m=t.match(/matrix\(([^)]+)\)/);if(!m)return 0;const v=m[1].split(',').map(Number);
+    const a=Math.atan2(v[1]||0,v[0]||1)*180/Math.PI;return Math.abs(a)<.5?0:+a.toFixed(1)};
+  const valign=c=>{if(!String(c.display).includes('flex'))return'top';const col=String(c.flexDirection).startsWith('column');
+    const j=col?c.justifyContent:c.alignItems;
+    return /center/.test(j)?'middle':/(end)/.test(j)?'bottom':'top'};
+  const box=e=>{const c=dv.getComputedStyle(e),r=e.getBoundingClientRect();
+    if(r.width<.6||r.height<.6)return;
+    const bg=cssHex(c.backgroundColor)||gradColor(c.backgroundImage),bw=N(c.borderTopWidth);
+    if(!bg&&bw<.5)return;
+    const rad=N(c.borderTopLeftRadius),type=rad>=Math.min(r.width,r.height)/2-1?'ellipse':rad>2?'roundRect':'rect';
+    const o={x:I(r.left),y:I(r.top),w:I(r.width),h:I(r.height)};
+    if(bg)o.fill={color:bg.slice(1),transparency:Math.round((1-(cssAlpha(c.backgroundColor)||1))*100)};
+    else o.fill={color:'FFFFFF',transparency:100};
+    if(bw>=.5)o.line={color:(cssHex(c.borderTopColor)||'#999999').slice(1),width:+Math.max(.5,bw*.75).toFixed(1),
+      transparency:Math.round((1-(cssAlpha(c.borderTopColor)||1))*100)};
+    if(type==='roundRect')o.rectRadius=+Math.min(rad/96,Math.min(r.width,r.height)/192).toFixed(3);
+    const ang=rot(e);if(ang)o.rotate=ang;
+    s.addShape(type,o)};
+  /* Строки текста с жирным/курсивом/цветом — чтобы в PowerPoint правилась каждая мысль. */
+  const runs=e=>{const out=[];
+    const push=(t,el)=>{if(!t)return;const c=dv.getComputedStyle(el);
+      const st={face:(String(c.fontFamily).split(',')[0]||'Arial').replace(/["']/g,'').trim()||'Arial',
+        size:+(N(c.fontSize)*.75).toFixed(1),color:cssHex(c.color)||'#111111',
+        bold:parseInt(c.fontWeight,10)>=600,italic:c.fontStyle==='italic',
+        underline:/underline/.test(String(c.textDecorationLine))};
+      const last=out[out.length-1];
+      if(last&&JSON.stringify(last.st)===JSON.stringify(st))last.text+=t;else out.push({text:t,st})};
+    const walk=(node,el)=>{for(const n of node.childNodes){
+      if(n.nodeType===3)push(n.textContent.replace(/[\s\u00a0]+/g,' '),el);
+      else if(n.nodeType===1){if(n.tagName==='BR')push('\n',el);else walk(n,n)}}};
+    walk(e,e);
+    if(!out.length)return null;
+    out[0].text=out[0].text.replace(/^ /,'');out[out.length-1].text=out[out.length-1].text.replace(/ $/,'');
+    const list=out.filter(x=>x.text).map(x=>{const r={text:x.text.replace(/\n/g,''),
+      options:{fontFace:x.st.face,fontSize:x.st.size,color:x.st.color.slice(1),bold:x.st.bold,italic:x.st.italic}};
+      if(x.st.underline)r.options.underline={style:'sng'};
+      if(/\n/.test(x.text))r.options.breakLine=true;return r});
+    return list.length?list:null};
+  const text=e=>{const list=runs(e);if(!list)return;
+    const c=dv.getComputedStyle(e),r=e.getBoundingClientRect();
+    if(r.width<.6||r.height<.6)return;
+    const pad=(l)=>N(c['padding'+l])+N(c['border'+l+'Width']);
+    const o={x:I(r.left+pad('Left')),y:I(r.top+pad('Top')),
+      w:I(Math.max(.2,r.width-pad('Left')-pad('Right'))),h:I(Math.max(.2,r.height-pad('Top')-pad('Bottom'))),
+      margin:0,wrap:true,fit:'none',valign:valign(c),
+      align:/center/.test(c.textAlign)?'center':/right|end/.test(c.textAlign)?'right':/justify/.test(c.textAlign)?'justify':'left',
+      lineSpacing:+(N(c.lineHeight)*.75).toFixed(1)};
+    const ang=rot(e);if(ang)o.rotate=ang;
+    if(e.tagName==='LI'&&!/none/.test(String(c.listStyleType)))
+      list.unshift({text:'• ',options:{...list[0].options}});
+    s.addText(list,o)};
+  const walk=(e,isRoot)=>{
+    const c=dv.getComputedStyle(e);
+    if(c.display==='none'||c.visibility==='hidden'||N(c.opacity)<.03)return;
+    if(e.tagName==='IMG'){const r=e.getBoundingClientRect(),src=e.getAttribute('src')||'';
+      if(r.width<1||r.height<1||!src)return;
+      const o={x:I(r.left),y:I(r.top),w:I(r.width),h:I(r.height),rotate:rot(e)||0};
+      if(/^data:/.test(src))s.addImage({...o,data:src});
+      else if(/^https?:/.test(src))s.addImage({...o,path:src});
+      else log('Картинку не удалось вставить в PPTX: '+src.slice(0,60));
+      return}
+    if(e.tagName==='SVG'){log('SVG-иллюстрация не перенесена в PPTX, добавьте её фото');return}
+    if(!isRoot)box(e);
+    if(isText(e)){text(e);return}
+    for(const ch of e.children)walk(ch,false)};
+  walk(root,true);
+}
+$('pptx').onclick=async()=>{const b=$('pptx');if(!slides.length)return;
+  const old=b.textContent;b.disabled=true;
   try{const p=new PptxGenJS();p.defineLayout({name:'W',width:13.333,height:7.5});p.layout='W';
-    for(const s of slides){const doc=await load(pageHtml(s));
-      const png=await htmlToImage.toPng(doc.querySelector('.slide'),{width:1280,height:720,pixelRatio:2});
-      p.addSlide().addImage({data:png,x:0,y:0,w:13.333,h:7.5})}
-    await p.writeFile({fileName:'presentation.pptx'})}catch(e){log('Ошибка PPTX: '+e.message)}
-  b.disabled=false;b.textContent='PPTX'};
+    p.title='Презентация';p.author='Реактор';
+    for(let i=0;i<slides.length;i++){b.textContent='Слайд '+(i+1)+' из '+slides.length;
+      const doc=await load(pageHtml(slides[i]));domToSlide(doc,p)}
+    b.textContent='Сохраняю…';
+    await p.writeFile({fileName:'presentation.pptx'});
+    log('PPTX готов: текст и фигуры редактируются в PowerPoint (вид может отличаться на пару пикселей)')}
+  catch(e){log('Ошибка PPTX: '+e.message)}
+  b.disabled=false;b.textContent=old};
 
 /* ===== v3: картинки, фото пользователя, ручное редактирование ===== */
 const assets=[],dirty=new Set();
