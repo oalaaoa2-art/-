@@ -104,6 +104,8 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
 .ses-it .lib-btn{flex:1;flex-direction:column;align-items:flex-start;gap:2px}
 .ses-it .del{padding:0 12px;background:var(--panel2);color:var(--mut);border:1px solid var(--line);box-shadow:none;font-weight:600}
 .ses-it .del:hover:not(:disabled){border-color:#ef4444;color:#ef4444}
+#p-src textarea{min-height:78px;resize:vertical}
+#srcst{margin-top:8px;min-height:18px}
 #measure{position:fixed;left:-9999px;top:0;width:1280px;height:720px;border:0}
 #or-box{display:flex;flex-direction:column;gap:8px}
 .or-manual summary{cursor:pointer;font-size:12px;color:var(--dim,#98a1b3)}
@@ -150,7 +152,7 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
     </div>
   </main>
   <aside class="side card">
-    <div class="tabs"><button id="t-ai" class="on">ИИ</button><button id="t-im">Изображения</button><button id="t-lib">Библиотека</button><button id="t-ses">Сессии</button></div>
+    <div class="tabs"><button id="t-ai" class="on">ИИ</button><button id="t-im">Изображения</button><button id="t-lib">Библиотека</button><button id="t-ses">Сессии</button><button id="t-src">Источники</button></div>
     <div class="pane" id="p-ai">
       <div class="stat"><span class="dot"></span><span id="status">Ожидание</span></div>
       <div id="think"></div><div class="lbl" style="margin-top:14px">Журнал</div><div id="log"></div>
@@ -174,6 +176,16 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
       <div class="hint">История сессий хранится в этом браузере. Текущая сессия сохраняется после «Готово» ИИ и кнопкой «Сохранить сейчас»; из истории её можно открыть или удалить.</div>
       <div class="row"><button class="g" id="sessave">Сохранить сейчас</button><button class="g" id="sesnew">Новая сессия</button></div>
       <div class="lbl" style="margin-top:14px">Сохранённые</div><div id="ses" class="lib-list"></div>
+    </div>
+    <div class="pane" id="p-src" hidden>
+      <div class="hint">Ссылки, PDF и Word читаются в этом браузере (файлы никуда не загружаются). Текст источников автоматически попадает в запрос к ИИ — презентация собирается по этим материалам.</div>
+      <label class="f" style="margin-top:12px">Ссылки — по одной в строке<textarea id="srclinks" placeholder="https://example.com/report&#10;https://example.com/statistics"></textarea></label>
+      <div class="row"><button class="g" id="srcadd">Добавить ссылки</button><button class="g" id="srcfile-btn">📄 PDF или Word</button><input type="file" id="srcfile" accept=".pdf,.docx,.txt,.md,.markdown" multiple hidden></div>
+      <label class="f" style="margin-top:8px">Сайт не отдаёт текст? Вставьте его сюда<textarea id="srctext" placeholder="Вставьте текст статьи, отчёта или документа"></textarea></label>
+      <div class="row"><button class="g" id="srctextadd">Добавить текст</button></div>
+      <div class="lbl" style="margin-top:14px">Материалы</div><div id="srclist" class="lib-list"></div>
+      <div class="row" style="margin-top:14px"><button id="srcbuild" disabled>Собрать презентацию из источников</button></div>
+      <div class="hint" id="srcst"></div>
     </div>
     <div class="comp">
       <textarea id="prompt" placeholder="Опишите презентацию или напишите правку: «сделай фон темнее», «слайд 3 короче»…   Ctrl+Enter — отправить"></textarea>
@@ -346,7 +358,7 @@ $('go').onclick=async()=>{
   const text=$('prompt').value.trim();if(!text)return;localStorage.dskey=$('key').value;
   if(!msgs.length)msgs.push({role:'system',content:SYSTEM+libCatalog()});
   libUsed=false;customWhy='';
-  msgs.push({role:'user',content:(slides.length&&pinned&&sel>=0&&!text.includes('[слайд')?`[выбран слайд ${sel+1}] `:'')+text+editNote()+await assetNote()});
+  msgs.push({role:'user',content:(slides.length&&pinned&&sel>=0&&!text.includes('[слайд')?`[выбран слайд ${sel+1}] `:'')+text+editNote()+await assetNote()+srcNote()});
   $('prompt').value='';stopped=false;busy(true);log('→ '+text.slice(0,120));
   try{await loop();status('Готово — пишите правки')}
   catch(e){if(e.name==='AbortError')status('Остановлено');else{status('Ошибка');log('Ошибка: '+e.message+(e.message.includes('Failed to fetch')?' (возможно CORS: укажите прокси в «Дополнительно»)':''))}}
@@ -354,7 +366,7 @@ $('go').onclick=async()=>{
 };
 $('stop').onclick=()=>{stopped=true;ctl&&ctl.abort()};
 $('new').onclick=()=>{stopped=true;ctl&&ctl.abort();if(slides.length)saveSession();sesId=null;msgs=[];assets.length=0;announced={};dirty.clear();$('assets').innerHTML='';capQ=Promise.resolve();slides=[];theme='';shown=[];mainKey='';sel=-1;pinned=false;
-  $('grid').innerHTML='';$('log').textContent='';$('think').textContent='';status('Ожидание');busy(false);render()};
+  $('grid').innerHTML='';$('log').textContent='';$('think').textContent='';srcs=[];$('srclinks').value='';$('srctext').value='';renderSrc();status('Ожидание');busy(false);render()};
 
 $('pdf').onclick=()=>{
   const f=document.createElement('iframe');f.setAttribute('sandbox','allow-same-origin allow-modals');
@@ -594,8 +606,8 @@ $('main').onload=()=>{const d=D();if(!d||!d.body)return;picked=null;
     d.addEventListener('mousemove',mv);d.addEventListener('mouseup',up)})};
 
 /* ===== v4: интерфейс ===== */
-const tab=n=>['ai','im','lib','ses'].forEach(k=>{$('p-'+k).hidden=k!==n;$('t-'+k).classList.toggle('on',k===n)});
-$('t-ai').onclick=()=>tab('ai');$('t-im').onclick=()=>tab('im');$('t-ses').onclick=()=>tab('ses');
+const tab=n=>['ai','im','lib','ses','src'].forEach(k=>{$('p-'+k).hidden=k!==n;$('t-'+k).classList.toggle('on',k===n)});
+$('t-ai').onclick=()=>tab('ai');$('t-im').onclick=()=>tab('im');$('t-ses').onclick=()=>tab('ses');$('t-src').onclick=()=>tab('src');
 $('ph').addEventListener('click',()=>tab('im'));addEventListener('drop',()=>tab('im'));$('go').addEventListener('click',()=>tab('ai'));
 $('cfg').onclick=e=>{e.stopPropagation();$('settings').classList.toggle('open')};
 document.addEventListener('click',e=>{if(!e.target.closest('#settings,#cfg'))$('settings').classList.remove('open')});
@@ -1051,6 +1063,77 @@ function renderLib(){
   const sch=$('lib-schemes');sch.replaceChildren(...SCHEMES.filter(s=>hit(s.name,s.hint)).map(s=>{const b=document.createElement('button');
     b.className='lib-btn';b.innerHTML=`<span>+ ${s.name}</span><small>${s.hint}</small>`;b.onclick=()=>addScheme(s.id);return b}));
 }
+/* ===== v12: источники — ссылки, PDF и Word читаются в браузере ===== */
+let srcs=[];
+const SRC_MAX=7000;
+const cleanSrc=t=>String(t||'').replace(/\r/g,'').replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+function addSource(name,kind,text,note){srcs.push({id:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),name,kind,text:(text||'').slice(0,SRC_MAX),note:note||''});renderSrc()}
+function renderSrc(){const el=$('srclist');if(!el)return;$('srcbuild').disabled=!srcs.length;
+  const bad=srcs.filter(s=>!s.ok&&s.note).length;let st=srcs.length?('Материалов: '+srcs.length+' · знаков: '+srcs.reduce((n,s)=>n+s.text.length,0)):'Пока пусто';
+  if(bad)st+=' · не прочитано: '+bad;$('srcst').textContent=st;
+  if(!srcs.length){el.replaceChildren();el.innerHTML='<div class="hint">Ссылки и файлы появятся здесь.</div>';return}
+  el.replaceChildren(...srcs.map((s,i)=>{const w=document.createElement('div');w.className='ses-it';
+    const b=document.createElement('button');b.className='lib-btn';
+    const sub=s.note?('✕ '+s.note):(s.text.length+' зн.');
+    b.innerHTML=`<span>${escAttr(s.name)}</span><small>${escAttr(s.kind)} · ${escAttr(sub)}</small>`;
+    b.title=s.note?s.note:s.text.slice(0,600);
+    const d=document.createElement('button');d.className='del';d.title='Убрать источник';d.textContent='✕';
+    d.onclick=()=>{srcs.splice(i,1);renderSrc()};
+    w.append(b,d);return w}))}
+function srcNote(){if(!srcs.length)return'';
+  const p=srcs.filter(s=>s.text).map((s,i)=>`[${i+1}] ${s.name}\n${s.text}`).join('\n---\n');
+  if(!p)return'';
+  return '\n\nИСТОЧНИКИ — опора презентации. Факты, цифры, цитаты и структуру бери отсюда; ничего не выдумывай, спорное помечай как «по данным источника».\n'+p.slice(0,22000)}
+let pdfjs=null;
+async function pdfText(file){const V='4.8.69',CD='https://cdn.jsdelivr.net/npm/pdfjs-dist@'+V+'/build/';
+  if(!pdfjs)pdfjs=import(CD+'pdf.min.mjs');
+  const lib=await pdfjs;lib.GlobalWorkerOptions.workerSrc=CD+'pdf.worker.min.mjs';
+  const doc=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),standardFontDataUrl:CD+'standard_fonts/'}).promise;
+  const out=[];for(let i=1;i<=Math.min(doc.numPages,60);i++){const pg=await doc.getPage(i),c=await pg.getTextContent();out.push(c.items.map(x=>x.str||'').join(' '))}
+  return out.join('\n\n')}
+async function docxText(file){const z=await JSZip.loadAsync(await file.arrayBuffer());const f=z.file('word/document.xml');
+  if(!f)throw new Error('в файле нет word/document.xml');
+  const d=new DOMParser().parseFromString(await f.async('string'),'text/xml');
+  return [...d.getElementsByTagName('w:p')].map(p=>[...p.getElementsByTagName('w:t')].map(t=>t.textContent).join('')).filter(s=>s.trim()).join('\n')}
+async function linkText(url){
+  const sig=ms=>{const c=new AbortController();setTimeout(()=>c.abort(),ms);return c.signal};
+  let why='';
+  try{const r=await fetch(url,{signal:sig(12000)});if(!r.ok)throw new Error('страница ответила '+r.status);
+    const h=await r.text();const doc=new DOMParser().parseFromString(h,'text/html');
+    doc.querySelectorAll('script,style,noscript,template,svg,nav,header,footer').forEach(n=>n.remove());
+    const t=cleanSrc((doc.body?doc.body.textContent:'').replace(/\s+/g,' '));
+    if(t.length>=80)return t;why='на странице мало текста'}
+  catch(e){why=e.message}
+  try{const r=await fetch('https://r.jina.ai/'+url,{signal:sig(20000)});
+    if(r.ok){const t=cleanSrc(await r.text());if(t.length>=80)return t}}
+  catch(e){why=why||e.message}
+  throw new Error((why?'сайт не отдаёт текст: '+why+'. ':'')+'Вставьте текст вручную')}
+$('srcfile-btn').onclick=()=>$('srcfile').click();
+$('srcfile').onchange=async e=>{const fl=[...e.target.files||[]];e.target.value='';
+  for(const f of fl){const nm=f.name,low=nm.toLowerCase(),kind=low.endsWith('.pdf')?'PDF':low.endsWith('.docx')?'Word':'Текст';
+    status('Читаю '+nm);
+    try{let t;
+      if(low.endsWith('.pdf'))t=await pdfText(f);
+      else if(low.endsWith('.docx'))t=await docxText(f);
+      else if(/\.(txt|md|markdown|csv|json)$/.test(low))t=await f.text();
+      else throw new Error('подходят PDF, Word (.docx), TXT и MD');
+      t=cleanSrc(t);if(t.length<40)throw new Error('текста почти нет — возможно, это скан');
+      addSource(nm,kind,t);log('Источник: '+nm+' — '+t.length+' знаков')}
+    catch(err){addSource(nm,kind,'',err.message);log('Не прочитано: '+nm+' — '+err.message)}}
+  status(srcs.length?'Источники готовы':'Ожидание')};
+$('srcadd').onclick=async()=>{const urls=$('srclinks').value.split(/\s+/).map(s=>s.trim()).filter(Boolean);
+  if(!urls.length){log('Вставьте ссылку');return}$('srclinks').value='';
+  for(const u of urls){let url=u;if(!/^https?:\/\//i.test(url))url='https://'+url;
+    let nm=u;try{const p=new URL(url);nm=p.hostname.replace(/^www\./,'')+p.pathname.replace(/\/$/,'')}catch(e){}
+    status('Читаю '+nm);
+    try{const t=await linkText(url);addSource(nm.slice(0,80),'Ссылка',t);log('Ссылка прочитана: '+nm.slice(0,80)+' — '+t.length+' знаков')}
+    catch(err){addSource(nm.slice(0,80),'Ссылка','',err.message);log('Не прочитано: '+nm.slice(0,80)+' — '+err.message)}}
+  status(srcs.length?'Источники готовы':'Ожидание')};
+$('srctextadd').onclick=()=>{const t=cleanSrc($('srctext').value);
+  if(t.length<20){log('Вставьте текст источника');return}$('srctext').value='';addSource('Вставленный текст','Текст',t);status('Источники готовы')};
+$('srcbuild').onclick=()=>{if(!srcs.length){log('Сначала добавьте источники');return}
+  $('prompt').value='Проанализируй источники и собери по ним презентацию: главные мысли, структура, цифры и выводы. 6–8 слайдов.';$('go').click()};
+
 /* ===== v11: история сессий — локально в браузере ===== */
 const SES_KEY='reactor.sessions.v1',SES_MAX=20;
 let sesId=null;
@@ -1063,14 +1146,14 @@ function sesName(){if(!slides.length)return'Пустая сессия';
 function saveSession(){if(!slides.length)return'';
   const a=sesList(),now=Date.now();let rec=a.find(s=>s.id===sesId);
   if(!rec){rec={id:sesId=now.toString(36)+Math.random().toString(36).slice(2,6),at:now};a.unshift(rec)}
-  rec.name=sesName();rec.at=now;rec.slides=slides.slice();rec.theme=theme;rec.pal=pal;rec.font=font;
+  rec.name=sesName();rec.at=now;rec.slides=slides.slice();rec.theme=theme;rec.pal=pal;rec.font=font;rec.sources=srcs.slice();
   sesPut([rec,...a.filter(s=>s!==rec)]);renderSes();return rec.name}
 function openSession(id){const s=sesList().find(x=>x.id===id);if(!s)return;
   stopped=true;ctl&&ctl.abort();
   if(slides.length&&sesId!==id)saveSession();
   slides=s.slides.slice();theme=s.theme||'';
   if(PALS.some(p=>p.id===s.pal))pal=s.pal;if(FONTS.some(f=>f.id===s.font))font=s.font;
-  sesId=id;msgs=[];sel=0;pinned=true;shown=[];mainKey='';$('grid').innerHTML='';window.__lookStamp=pal+'|'+font;
+  sesId=id;srcs=(s.sources||[]).slice();renderSrc();msgs=[];sel=0;pinned=true;shown=[];mainKey='';$('grid').innerHTML='';window.__lookStamp=pal+'|'+font;
   log('Открыта сессия: '+s.name);status('Сессия открыта');render();renderLib();refreshLook()}
 function delSession(id){const s=sesList().find(x=>x.id===id);if(!s)return;
   if(!confirm('Удалить сессию «'+s.name+'»?'))return;
@@ -1090,5 +1173,5 @@ $('t-lib').onclick=()=>tab('lib');
 $('libq').oninput=renderLib;
 $('libopen').onclick=()=>{tab('lib');$('settings').classList.remove('open')};
 window.__lookStamp=pal+'|'+font;
-renderLib();renderSes();
+renderLib();renderSes();renderSrc();
 </script></body></html>
