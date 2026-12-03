@@ -100,6 +100,10 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
 .lf{display:flex;flex-direction:column;align-items:center;gap:3px;border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:8px 6px;box-shadow:none;color:var(--tx)}
 .lf.on{border-color:var(--ac);box-shadow:0 0 0 2px #6366f12e}
 .lf b{font-size:22px;line-height:1.1}.lf small{font-size:10.5px;color:var(--mut);text-align:center}
+.ses-it{display:flex;gap:8px;margin-bottom:6px}
+.ses-it .lib-btn{flex:1;flex-direction:column;align-items:flex-start;gap:2px}
+.ses-it .del{padding:0 12px;background:var(--panel2);color:var(--mut);border:1px solid var(--line);box-shadow:none;font-weight:600}
+.ses-it .del:hover:not(:disabled){border-color:#ef4444;color:#ef4444}
 #measure{position:fixed;left:-9999px;top:0;width:1280px;height:720px;border:0}
 #or-box{display:flex;flex-direction:column;gap:8px}
 .or-manual summary{cursor:pointer;font-size:12px;color:var(--dim,#98a1b3)}
@@ -146,7 +150,7 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
     </div>
   </main>
   <aside class="side card">
-    <div class="tabs"><button id="t-ai" class="on">ИИ</button><button id="t-im">Изображения</button><button id="t-lib">Библиотека</button></div>
+    <div class="tabs"><button id="t-ai" class="on">ИИ</button><button id="t-im">Изображения</button><button id="t-lib">Библиотека</button><button id="t-ses">Сессии</button></div>
     <div class="pane" id="p-ai">
       <div class="stat"><span class="dot"></span><span id="status">Ожидание</span></div>
       <div id="think"></div><div class="lbl" style="margin-top:14px">Журнал</div><div id="log"></div>
@@ -165,6 +169,11 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
       <div class="lbl">Палитры</div><div id="lib-pals" class="lib-pals"></div>
       <div class="lbl">Шрифты</div><div id="lib-fonts" class="lib-fonts"></div>
       <div class="lbl">Схемы слайдов</div><div id="lib-schemes" class="lib-list"></div>
+    </div>
+    <div class="pane" id="p-ses" hidden>
+      <div class="hint">История сессий хранится в этом браузере. Текущая сессия сохраняется после «Готово» ИИ и кнопкой «Сохранить сейчас»; из истории её можно открыть или удалить.</div>
+      <div class="row"><button class="g" id="sessave">Сохранить сейчас</button><button class="g" id="sesnew">Новая сессия</button></div>
+      <div class="lbl" style="margin-top:14px">Сохранённые</div><div id="ses" class="lib-list"></div>
     </div>
     <div class="comp">
       <textarea id="prompt" placeholder="Опишите презентацию или напишите правку: «сделай фон темнее», «слайд 3 короче»…   Ctrl+Enter — отправить"></textarea>
@@ -312,6 +321,7 @@ async function loop(){let retries=0;
             res='Колоды:\n'+(D||'нет')+'\nСхемы:\n'+(C||'нет')+'\nПалитры:\n'+(P||'нет')+'\nШрифты:\n'+(F||'нет');
             log('Библиотека: '+(a.query||'всё'));break}
           case'use_deck':{const d=SETS.find(x=>x.id===a.id);if(!d){res='unknown deck id: '+a.id+'. Use list_library ids.';break}
+            if(slides.length)saveSession();sesId=null;
             slides=d.slides.map(clean);sel=0;pinned=true;shown=[];mainKey='';libUsed=true;render();res='ok';log('Колода: '+d.name+' — '+slides.length+' слайдов');break}
           case'add_scheme':{const s=SCHEMES.find(x=>x.id===a.id);if(!s){res='unknown scheme id: '+a.id+'. Use list_library ids.';break}
             slides.push(clean(s.make()));sel=slides.length-1;pinned=true;libUsed=true;render();res='ok';log('Схема: '+s.name);break}
@@ -324,7 +334,7 @@ async function loop(){let retries=0;
           case'check':{status('Проверяет вёрстку…');const [bad,rep]=await runCheck();res=rep;log('Проверка вёрстки: проблем '+bad);break}
           case'finish':{status('Финальная проверка…');const [bad,rep]=await runCheck();
             if(bad&&retries<2){retries++;res='Not finished, fix these issues first: '+rep;log('Найдено проблем: '+bad+', исправляю')}
-            else{res='done';done=true}break}
+            else{const sv=saveSession();if(sv)log('Сессия сохранена: '+sv);res='done';done=true}break}
           default:res='unknown tool'}
       }catch(e){res='error: '+e.message}
       msgs.push({role:'tool',tool_call_id:tc.id,content:res});render()}
@@ -343,7 +353,7 @@ $('go').onclick=async()=>{
   busy(false);render();
 };
 $('stop').onclick=()=>{stopped=true;ctl&&ctl.abort()};
-$('new').onclick=()=>{stopped=true;ctl&&ctl.abort();msgs=[];assets.length=0;announced={};dirty.clear();$('assets').innerHTML='';capQ=Promise.resolve();slides=[];theme='';shown=[];mainKey='';sel=-1;pinned=false;
+$('new').onclick=()=>{stopped=true;ctl&&ctl.abort();if(slides.length)saveSession();sesId=null;msgs=[];assets.length=0;announced={};dirty.clear();$('assets').innerHTML='';capQ=Promise.resolve();slides=[];theme='';shown=[];mainKey='';sel=-1;pinned=false;
   $('grid').innerHTML='';$('log').textContent='';$('think').textContent='';status('Ожидание');busy(false);render()};
 
 $('pdf').onclick=()=>{
@@ -584,8 +594,8 @@ $('main').onload=()=>{const d=D();if(!d||!d.body)return;picked=null;
     d.addEventListener('mousemove',mv);d.addEventListener('mouseup',up)})};
 
 /* ===== v4: интерфейс ===== */
-const tab=n=>['ai','im','lib'].forEach(k=>{$('p-'+k).hidden=k!==n;$('t-'+k).classList.toggle('on',k===n)});
-$('t-ai').onclick=()=>tab('ai');$('t-im').onclick=()=>tab('im');
+const tab=n=>['ai','im','lib','ses'].forEach(k=>{$('p-'+k).hidden=k!==n;$('t-'+k).classList.toggle('on',k===n)});
+$('t-ai').onclick=()=>tab('ai');$('t-im').onclick=()=>tab('im');$('t-ses').onclick=()=>tab('ses');
 $('ph').addEventListener('click',()=>tab('im'));addEventListener('drop',()=>tab('im'));$('go').addEventListener('click',()=>tab('ai'));
 $('cfg').onclick=e=>{e.stopPropagation();$('settings').classList.toggle('open')};
 document.addEventListener('click',e=>{if(!e.target.closest('#settings,#cfg'))$('settings').classList.remove('open')});
@@ -1041,9 +1051,44 @@ function renderLib(){
   const sch=$('lib-schemes');sch.replaceChildren(...SCHEMES.filter(s=>hit(s.name,s.hint)).map(s=>{const b=document.createElement('button');
     b.className='lib-btn';b.innerHTML=`<span>+ ${s.name}</span><small>${s.hint}</small>`;b.onclick=()=>addScheme(s.id);return b}));
 }
+/* ===== v11: история сессий — локально в браузере ===== */
+const SES_KEY='reactor.sessions.v1',SES_MAX=20;
+let sesId=null;
+const sesList=()=>{try{const a=JSON.parse(localStorage.getItem(SES_KEY)||'[]');return Array.isArray(a)?a.filter(s=>s&&s.id&&Array.isArray(s.slides)):[]}catch(e){return[]}};
+const sesPut=a=>{try{localStorage.setItem(SES_KEY,JSON.stringify(a.slice(0,SES_MAX)))}catch(e){log('История не сохранилась: '+e.message)}};
+function sesName(){if(!slides.length)return'Пустая сессия';
+  const t=document.createElement('div');t.innerHTML=slides[0];
+  const h=t.querySelector('h1,.big,h2,.mid'),n=((h?h.textContent:t.textContent)||'').replace(/\s+/g,' ').trim();
+  return (n||'Сессия').slice(0,70)}
+function saveSession(){if(!slides.length)return'';
+  const a=sesList(),now=Date.now();let rec=a.find(s=>s.id===sesId);
+  if(!rec){rec={id:sesId=now.toString(36)+Math.random().toString(36).slice(2,6),at:now};a.unshift(rec)}
+  rec.name=sesName();rec.at=now;rec.slides=slides.slice();rec.theme=theme;rec.pal=pal;rec.font=font;
+  sesPut([rec,...a.filter(s=>s!==rec)]);renderSes();return rec.name}
+function openSession(id){const s=sesList().find(x=>x.id===id);if(!s)return;
+  stopped=true;ctl&&ctl.abort();
+  if(slides.length&&sesId!==id)saveSession();
+  slides=s.slides.slice();theme=s.theme||'';
+  if(PALS.some(p=>p.id===s.pal))pal=s.pal;if(FONTS.some(f=>f.id===s.font))font=s.font;
+  sesId=id;msgs=[];sel=0;pinned=true;shown=[];mainKey='';$('grid').innerHTML='';window.__lookStamp=pal+'|'+font;
+  log('Открыта сессия: '+s.name);status('Сессия открыта');render();renderLib();refreshLook()}
+function delSession(id){const s=sesList().find(x=>x.id===id);if(!s)return;
+  if(!confirm('Удалить сессию «'+s.name+'»?'))return;
+  sesPut(sesList().filter(x=>x.id!==id));if(sesId===id)sesId=null;renderSes();log('Сессия удалена: '+s.name)}
+function renderSes(){const el=$('ses');if(!el)return;const a=sesList().sort((x,y)=>y.at-x.at);
+  if(!a.length){el.replaceChildren();el.innerHTML='<div class="hint">Пока пусто: сессия сохранится после «Готово» ИИ или кнопкой «Сохранить сейчас».</div>';return}
+  el.replaceChildren(...a.map(s=>{const w=document.createElement('div');w.className='ses-it';
+    const b=document.createElement('button');b.className='lib-btn';b.title='Открыть сессию';
+    const when=new Date(s.at).toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+    b.innerHTML=`<span>${escAttr(s.name)}</span><small>${when} · ${s.slides.length} сл.</small>`;
+    b.onclick=()=>openSession(s.id);
+    const d=document.createElement('button');d.className='del';d.title='Удалить сессию';d.textContent='✕';d.onclick=()=>delSession(s.id);
+    w.append(b,d);return w}))}
+$('sessave').onclick=()=>{const n=saveSession();log(n?'Сессия сохранена: '+n:'Сохранять пока нечего — слайдов нет')};
+$('sesnew').onclick=()=>{$('new').click();tab('ai')};
 $('t-lib').onclick=()=>tab('lib');
 $('libq').oninput=renderLib;
 $('libopen').onclick=()=>{tab('lib');$('settings').classList.remove('open')};
 window.__lookStamp=pal+'|'+font;
-renderLib();
+renderLib();renderSes();
 </script></body></html>
