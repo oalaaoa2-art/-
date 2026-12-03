@@ -82,6 +82,8 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
 .comp .row{display:flex;gap:8px;margin-top:10px;align-items:center}
 #measure{position:fixed;left:-9999px;top:0;width:1280px;height:720px;border:0}
 #or-box{display:flex;flex-direction:column;gap:8px}
+.or-manual summary{cursor:pointer;font-size:12px;color:var(--dim,#98a1b3)}
+.or-manual .hint a{color:inherit}
 @media(max-width:1100px){.app{height:auto;grid-template-columns:150px minmax(0,1fr)}.side{grid-column:1/-1;height:580px}.canvas{min-height:380px}#mainwrap{width:100%}}
 @media(max-width:700px){.app{grid-template-columns:1fr}.rail{order:2}#grid{flex-direction:row}#grid .th{width:150px}}
 </style></head><body>
@@ -92,7 +94,7 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
 </header>
 <div id="settings" class="card">
   <div class="seg" id="pv"><button id="pv-ds">DeepSeek (свой ключ)</button><button id="pv-or" class="g">OpenRouter · бесплатно</button></div>
-  <div id="or-box" hidden><button id="login">Войти через OpenRouter</button><button class="g" id="logout" hidden>Выйти</button><button class="g" id="mref" hidden>↻ Обновить список моделей</button><div class="hint" id="or-st"></div></div>
+  <div id="or-box" hidden><button id="login">Войти через OpenRouter</button><button class="g" id="logout" hidden>Выйти</button><button class="g" id="mref" hidden>↻ Обновить список моделей</button><div class="hint" id="or-st"></div><details class="or-manual"><summary>Вход не открывается? Вставьте ключ вручную</summary><label class="f">Ключ OpenRouter<input id="orkey-manual" type="password" placeholder="sk-or-v1-…" autocomplete="off"></label><button class="g" id="orsave">Сохранить ключ</button><div class="hint">Создать ключ: <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>. Ключ останется только в этом браузере.</div></details></div>
   <label class="f" id="ds-key">DeepSeek API key<input id="key" type="password" placeholder="sk-…" autocomplete="off"></label>
   <label class="f">Модель<input id="msearch" placeholder="Поиск среди моделей OpenRouter…" hidden><select id="model"><option value="deepseek-chat">deepseek-chat — быстрее</option><option value="deepseek-reasoner">deepseek-reasoner — думает дольше</option></select></label>
   <label class="f">Pexels API key — стоковые фото<input id="pexels" placeholder="необязательно; без него поиск в Wikimedia Commons"></label>
@@ -503,6 +505,9 @@ $('pv-ds').onclick=()=>{prov='ds';localStorage.prov='ds';syncProv()};
 $('pv-or').onclick=()=>{prov='or';localStorage.prov='or';syncProv()};
 $('login').onclick=$('hlogin').onclick=$('login2').onclick=()=>orLogin().catch(e=>{status('Ошибка входа');log('Вход не удался: '+e.message)});
 $('logout').onclick=()=>{orKey='';localStorage.removeItem('orkey');syncProv()};
+$('orsave').onclick=()=>{const k=$('orkey-manual').value.trim();
+  if(!/^sk-or-/.test(k)){status('Ошибка входа');log('Ключ OpenRouter должен начинаться с sk-or-');return}
+  orApplyKey(k);$('orkey-manual').value=''};
 $('model').onchange=()=>{localStorage[prov==='or'?'ormodel':'dsmodel']=$('model').value};
 /* Вернулись из OpenRouter: код приходит в маленькое окно входа или на саму страницу. */
 (function(){

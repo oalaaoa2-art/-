@@ -1939,11 +1939,7 @@ export default function App() {
 
       <div className="slides-embed" hidden={mode !== 'slides'}>
         {slidesReady && (
-          <iframe
-            title="Slides AI — презентации"
-            src="slides.html"
-            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads"
-          />
+          <iframe title="Slides AI — презентации" src="slides.html" />
         )}
       </div>
 
