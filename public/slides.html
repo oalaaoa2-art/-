@@ -158,14 +158,17 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
       <div id="think"></div><div class="lbl" style="margin-top:14px">Журнал</div><div id="log"></div>
     </div>
     <div class="pane" id="p-im" hidden>
-      <div class="hint">Загрузите фото или ZIP — ИИ получит их описания. Клик по картинке вставляет её в слайд, подпись можно править.</div>
+      <div class="hint">Загрузите фото или ZIP — ИИ получит их описания. Клик по картинке вставляет её в слайд, подпись можно править. Если в слайде выбрана рамка — фото встанет в неё.</div>
       <div id="assets"></div>
+      <div class="lbl" style="margin-top:14px">Стоковые фото</div>
+      <div class="row"><input id="stockq" placeholder="Например: горы, команда, продукт"><button class="g" id="stockgo">Найти</button></div>
+      <div class="hint">Без ключа ищем в Wikimedia Commons, с ключом Pexels — в Pexels. Клик по найденному снимку поставит его в выбранную рамку.</div>
       <div class="lbl" style="margin-top:14px">Видео на слайд</div>
       <div class="row"><input id="vidurl" placeholder="MP4, WebM, YouTube или Vimeo"><button class="g" id="vidadd">Вставить</button></div>
       <div class="hint">Вставится в выбранный слайд, а без выбранного — отдельным слайдом с видео. MP4 и WebM играют в слайде; YouTube и Vimeo — карточка со ссылкой (в PowerPoint — онлайн-видео).</div>
     </div>
     <div class="pane" id="p-lib" hidden>
-      <div class="hint">Готовые колоды, палитры, шрифты, схемы и элементы: фигуры, узоры-картинки и видео. Фигуры и узоры добавляются поверх выбранного слайда (их можно сдвинуть или удалить как блок), видео — отдельным слайдом. ИИ по умолчанию собирает презентацию отсюда, а свою вёрстку делает, только если в библиотеке нет подходящего.</div>
+      <div class="hint">Готовые колоды, палитры, шрифты, схемы и элементы: фигуры, узоры-картинки, фото в рамках и видео. Фигуры и узоры добавляются поверх выбранного слайда (их можно сдвинуть или удалить как блок), фото и видео — отдельным слайдом. В рамку встают ваши снимки или стоковые: нажмите на рамку и выберите фото. ИИ по умолчанию собирает презентацию отсюда, а свою вёрстку делает, только если в библиотеке нет подходящего.</div>
       <input id="libq" placeholder="Поиск: название или смысл">
       <div class="lbl" style="margin-top:12px">Готовые колоды</div><div id="lib-sets" class="lib-list"></div>
       <div class="lbl">Палитры</div><div id="lib-pals" class="lib-pals"></div>
@@ -173,6 +176,7 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
       <div class="lbl">Схемы слайдов</div><div id="lib-schemes" class="lib-list"></div>
       <div class="lbl">Фигуры и формы</div><div id="lib-shapes" class="lib-list"></div>
       <div class="lbl">Узоры и картинки</div><div id="lib-art" class="lib-list"></div>
+      <div class="lbl">Фото и рамки</div><div id="lib-photo" class="lib-list"></div>
       <div class="lbl">Видео</div><div id="lib-video" class="lib-list"></div>
     </div>
     <div class="pane" id="p-ses" hidden>
@@ -352,6 +356,8 @@ async function loop(){let retries=0;
           case'add_block':{const b=BLOCKS.find(x=>x.id===a.id);if(!b){res='unknown block id: '+a.id+'. Use list_library ids.';break}
             if(b.g==='video'){const u=String(a.url||'').trim();if(!u){res='this video block needs url (MP4, YouTube or Vimeo)';break}
               slides.push(clean(b.make(u)));sel=slides.length-1;pinned=true;libUsed=true;render();res='ok';log('Видео-слайд: '+b.name);break}
+            if(b.g==='photo'){slides.push(clean(photoSlide(b)));sel=slides.length-1;pinned=true;libUsed=true;render();
+              res='ok: new slide with a photo frame'+(assets.length?' filled with the user photos':' (empty frames; the user picks photos)');log('Фото-слайд: '+b.name);break}
             const at=a.n?Math.min(+a.n-1,slides.length-1):(slides.length?Math.max(sel,0):-1);
             if(at<0||slides[at]==null){res='add a slide first (use_deck/set_slide) or pass n';break}
             slides[at]=clean(slides[at]+b.html);dirty.add(at);sel=at;pinned=true;libUsed=true;render();
@@ -595,7 +601,8 @@ const sz=f=>{if(!ok())return;const t=picked;
   else t.style.fontSize=parseFloat(D().defaultView.getComputedStyle(t).fontSize)*f+'px';queueSave()};
 $('szm').onclick=()=>sz(.9);$('szp').onclick=()=>sz(1.1);
 $('del').onclick=()=>{if(ok()){picked.remove();picked=null;queueSave()}};
-function useAsset(i){const d=D();if(sel<0||!d)return;const a=assets[i-1];
+function useAsset(i){const d=D();if(sel<0||!d)return;const a=assets[i-1];if(!a)return;
+  if(shotSlot&&d.contains(shotSlot)){fillShot(shotSlot,a);return}
   if(ok()&&picked.tagName==='IMG')picked.src=a.url;
   else{const im=d.createElement('img');im.src=a.url;im.style.cssText='position:absolute;left:80px;top:80px;width:420px;height:auto;border-radius:8px;z-index:5';
     d.querySelector('.slide').appendChild(im);picked=im}queueSave()}
@@ -605,8 +612,12 @@ $('rm').onclick=()=>{if(sel<0)return;slides.splice(sel,1);pinned=true;full();ren
 const mvs=k=>{const j=sel+k;if(sel<0||j<0||j>=slides.length)return;[slides[sel],slides[j]]=[slides[j],slides[sel]];sel=j;pinned=true;full();render()};
 $('lf').onclick=()=>mvs(-1);$('rt').onclick=()=>mvs(1);
 $('main').onload=()=>{const d=D();if(!d||!d.body)return;picked=null;
-  d.head.insertAdjacentHTML('beforeend','<style>[data-pk]{outline:2px solid #f59e0b!important}</style>');setMode(editMode);
+  d.head.insertAdjacentHTML('beforeend','<style>[data-pk]{outline:2px solid #f59e0b!important}[data-shot]{cursor:pointer}</style>');setMode(editMode);
       d.addEventListener('click',e=>{const t=e.target;if(t===d.body||t===d.documentElement)return;
+    const sh=t.closest&&t.closest('[data-shot]');
+    if(sh){e.preventDefault();d.querySelectorAll('[data-shot]').forEach(x=>x.removeAttribute('data-pk'));
+      shotSlot=sh;sh.setAttribute('data-pk','');picked=sh;tab('im');status('Выберите фото для рамки');
+      log('Рамка выбрана — нажмите фото в «Изображения» или найдите стоковое');return}
     if(t.closest&&t.closest('video')){            // плеером управляем мышью, а не выделением
       d.querySelectorAll('[data-pk]').forEach(x=>x.removeAttribute('data-pk'));picked=t;t.setAttribute('data-pk','');return}
     d.querySelectorAll('[data-pk]').forEach(x=>x.removeAttribute('data-pk'));
@@ -614,7 +625,7 @@ $('main').onload=()=>{const d=D();if(!d||!d.body)return;picked=null;
     picked=t;t.setAttribute('data-pk','')});
   d.addEventListener('input',queueSave);
   d.addEventListener('mousedown',e=>{const t=e.target;
-    if(editMode!=='me'||t.classList.contains('slide')||t.hasAttribute('data-bg')||d.defaultView.getComputedStyle(t).position!=='absolute')return;
+    if(editMode!=='me'||t.classList.contains('slide')||t.hasAttribute('data-bg')||t.closest('[data-shot]')||d.defaultView.getComputedStyle(t).position!=='absolute')return;
     e.preventDefault();const x0=e.clientX,y0=e.clientY,l=t.offsetLeft,tp=t.offsetTop;
     const mv=ev=>{t.style.left=l+ev.clientX-x0+'px';t.style.top=tp+ev.clientY-y0+'px'};
     const up=()=>{d.removeEventListener('mousemove',mv);d.removeEventListener('mouseup',up);queueSave()};
@@ -1080,7 +1091,7 @@ function renderLib(){
   const blk=(g,el)=>{if(!el)return;el.replaceChildren(...BLOCKS.filter(b=>b.g===g&&hit(b.name,b.hint)).map(b=>{const btn=document.createElement('button');
     btn.className='lib-btn';btn.innerHTML=`<span>${b.g==='video'?'▶ ':'+ '}${b.name}</span><small>${b.hint}</small>`;
     btn.onclick=()=>insertBlockUI(b.id);return btn}))};
-  blk('shape',$('lib-shapes'));blk('art',$('lib-art'));blk('video',$('lib-video'));
+  blk('shape',$('lib-shapes'));blk('art',$('lib-art'));blk('photo',$('lib-photo'));blk('video',$('lib-video'));
 }
 /* ===== v13: каталог элементов — фигуры, узоры, картинки, видео ===== */
 const shape=(css,inner='')=>`<div style="position:absolute;z-index:1;${css}">${inner}</div>`;
@@ -1114,9 +1125,97 @@ const BLOCKS=[
 function insertBlockUI(id){const b=BLOCKS.find(x=>x.id===id);if(!b)return;
   if(b.g==='video'){const u=prompt('Ссылка на видео: MP4, YouTube или Vimeo');if(!u||!u.trim())return;
     slides.push(clean(b.make(u.trim())));sel=slides.length-1}
+  else if(b.g==='photo'){slides.push(clean(photoSlide(b)));sel=slides.length-1;pinned=true;render();tab('im');
+    status(assets.length?'Ваши фото уже стоят — клик по рамке заменит':'Рамки пустые — выберите фото');
+    log('Фото-композиция «'+b.name+'» — новый слайд '+(sel+1)+(assets.length?', последние фото уже вставлены':''));
+    return}
   else{if(!slides.length){slides.push(clean('<div class="look"><h2 class="mid">Заголовок</h2><p class="lead">Подзаголовок слайда</p></div>'));sel=0}
     else if(sel<0)sel=slides.length-1;slides[sel]=clean(slides[sel]+b.html)}
   pinned=true;render();log('Добавлено: '+b.name+(b.g==='video'?' — новый слайд':' — поверх слайда '+(sel+1)))}
+
+/* ===== v14: фото в каталоге — рамки и композиции под снимки ===== */
+let shotSlot=null;
+const shotBox=(css,label,extra,labColor)=>`<div data-shot="1" style="position:absolute;overflow:hidden;background:var(--p-card);box-shadow:inset 0 0 0 2px var(--p-ac);display:flex;align-items:center;justify-content:center;${css}${extra||''}"><span style="font:700 15px/1.2 var(--p-head);letter-spacing:.1em;text-transform:uppercase;color:${labColor||'var(--p-mut)'};text-align:center;padding:0 14px;pointer-events:none">${label||'Фото'}</span></div>`;
+function fillShot(slot,a){if(!slot||!a)return;
+  const im=document.createElement('img');im.src=a.url;im.alt=a.caption||a.name||'Фото';
+  im.style.cssText='width:100%;height:100%;object-fit:cover;display:block';
+  slot.replaceChildren(im);slot.style.background='transparent';slot.style.boxShadow='none';
+  picked=im;shotSlot=null;queueSave();log('Фото поставлено в рамку: '+(a.caption||a.name||'снимок'))}
+function photoSlide(b){const w=document.createElement('div');w.className='look';w.style.padding='0';w.innerHTML=b.html;
+  const slots=[...w.querySelectorAll('[data-shot]')],pick=assets.slice(-slots.length).reverse();
+  slots.forEach((sl,i)=>{const a=pick[i];if(!a)return;
+    const im=document.createElement('img');im.src=a.url;im.alt=a.caption||a.name||'Фото';
+    im.style.cssText='width:100%;height:100%;object-fit:cover;display:block';
+    sl.replaceChildren(im);sl.style.background='transparent';sl.style.boxShadow='none'});
+  return unresolve(w.outerHTML)}
+BLOCKS.push(
+ {id:'pframe',g:'photo',name:'Рамка и фото',hint:'снимок с подписью и тонкой рамкой',html:
+  `<div style="position:absolute;left:240px;top:56px;width:800px;height:612px;z-index:1">`+
+  `<div style="position:absolute;inset:0;border:1px solid var(--p-line);border-radius:10px;background:var(--p-card)"></div>`+
+  shotBox('left:34px;top:34px;width:732px;height:400px;','Фото')+
+  `<div style="position:absolute;left:34px;top:458px;width:732px;font:800 30px/1.1 var(--p-head);letter-spacing:-.01em;color:var(--p-tx)">Подпись к фото</div>`+
+  `<div style="position:absolute;left:34px;top:504px;width:732px;font:400 17px/1.4 var(--p-body);color:var(--p-mut)">Что на снимке и почему он важен — одна короткая строка</div>`+
+  `</div>`},
+ {id:'ppolaroid',g:'photo',name:'Полароид',hint:'белая карточка с подписью',html:
+  `<div style="position:absolute;left:400px;top:34px;width:480px;height:632px;transform:rotate(-3deg);background:#fff;border-radius:6px;box-shadow:0 24px 54px -24px #0008;z-index:1">`+
+  shotBox('left:30px;top:30px;width:420px;height:420px;','Фото','background:#eceae4;box-shadow:inset 0 0 0 2px #d9d5cc;','#8a867c')+
+  `<div style="position:absolute;left:30px;top:472px;width:420px;font:600 22px/1.3 var(--p-body);color:#26262a">Подпись на полароиде</div>`+
+  `<div style="position:absolute;left:30px;top:544px;width:420px;font:400 15px/1.4 var(--p-body);color:#7c7a70">Место и дата</div>`+
+  `</div>`},
+ {id:'pduo',g:'photo',name:'Два фото',hint:'пара снимков с подписями',html:
+  `<div style="position:absolute;left:64px;top:56px;width:1152px;height:608px;z-index:1">`+
+  `<div style="position:absolute;left:0;top:0;font:800 38px/1.05 var(--p-head);letter-spacing:-.02em;color:var(--p-tx)">Два снимка</div>`+
+  shotBox('left:0;top:92px;width:552px;height:376px;','Фото 1')+
+  shotBox('right:0;top:92px;width:552px;height:376px;','Фото 2')+
+  `<div style="position:absolute;left:0;top:492px;width:552px;font:500 18px/1.4 var(--p-body);color:var(--p-mut)">Подпись к первому снимку</div>`+
+  `<div style="position:absolute;right:0;top:492px;width:552px;font:500 18px/1.4 var(--p-body);color:var(--p-mut)">Подпись ко второму</div>`+
+  `</div>`},
+ {id:'ptrio',g:'photo',name:'Три фото',hint:'ряд из трёх снимков',html:
+  `<div style="position:absolute;left:64px;top:56px;width:1152px;height:608px;z-index:1">`+
+  `<div style="position:absolute;left:0;top:0;font:800 38px/1.05 var(--p-head);letter-spacing:-.02em;color:var(--p-tx)">Три кадра</div>`+
+  shotBox('left:0;top:92px;width:352px;height:352px;','Фото 1')+
+  shotBox('left:400px;top:92px;width:352px;height:352px;','Фото 2')+
+  shotBox('right:0;top:92px;width:352px;height:352px;','Фото 3')+
+  `<div style="position:absolute;left:0;top:470px;width:352px;font:500 16px/1.4 var(--p-body);color:var(--p-mut)">Подпись 1</div>`+
+  `<div style="position:absolute;left:400px;top:470px;width:352px;font:500 16px/1.4 var(--p-body);color:var(--p-mut)">Подпись 2</div>`+
+  `<div style="position:absolute;right:0;top:470px;width:352px;font:500 16px/1.4 var(--p-body);color:var(--p-mut)">Подпись 3</div>`+
+  `</div>`},
+ {id:'pquad',g:'photo',name:'Мозаика 2×2',hint:'четыре снимка сеткой',html:
+  `<div style="position:absolute;left:64px;top:56px;width:1152px;height:608px;z-index:1">`+
+  `<div style="position:absolute;left:0;top:0;font:800 34px/1.05 var(--p-head);letter-spacing:-.02em;color:var(--p-tx)">Четыре кадра</div>`+
+  shotBox('left:0;top:82px;width:552px;height:238px;','Фото 1')+
+  shotBox('right:0;top:82px;width:552px;height:238px;','Фото 2')+
+  shotBox('left:0;top:340px;width:552px;height:238px;','Фото 3')+
+  shotBox('right:0;top:340px;width:552px;height:238px;','Фото 4')+
+  `</div>`},
+ {id:'psplit',g:'photo',name:'Фото и текст',hint:'снимок слева, текст справа',html:
+  `<div style="position:absolute;left:64px;top:64px;width:1152px;height:592px;z-index:1">`+
+  shotBox('left:0;top:0;width:552px;height:592px;','Фото')+
+  `<div style="position:absolute;left:616px;top:54px;width:536px;font:800 44px/1.05 var(--p-head);letter-spacing:-.03em;color:var(--p-tx)">Заголовок рядом с фото</div>`+
+  `<div style="position:absolute;left:616px;top:236px;width:536px;font:400 20px/1.5 var(--p-body);color:var(--p-mut)">Короткий текст: что видно на снимке и почему это важно для истории.</div>`+
+  `<div style="position:absolute;left:616px;top:430px;width:536px;height:2px;background:var(--p-line)"></div>`+
+  `<div style="position:absolute;left:616px;top:454px;width:536px;font:600 16px/1.4 var(--p-body);color:var(--p-ac)">Подпись или источник</div>`+
+  `</div>`},
+ {id:'pcircle',g:'photo',name:'Круглое фото',hint:'снимок в круге с кольцом',html:
+  `<div style="position:absolute;left:0;top:0;width:1280px;height:720px;z-index:1">`+
+  `<div style="position:absolute;left:400px;top:70px;width:480px;height:480px;border-radius:50%;border:3px solid var(--p-ac);opacity:.35"></div>`+
+  shotBox('left:416px;top:86px;width:448px;height:448px;border-radius:50%;','Фото')+
+  `<div style="position:absolute;left:360px;top:576px;width:560px;text-align:center;font:600 22px/1.3 var(--p-body);color:var(--p-tx)">Подпись под круглым фото</div>`+
+  `<div style="position:absolute;left:360px;top:616px;width:560px;text-align:center;font:400 16px/1.4 var(--p-body);color:var(--p-mut)">Имя, роль или короткая строка</div>`+
+  `</div>`},
+ {id:'pcover',g:'photo',name:'Фото на весь слайд',hint:'снимок-фон и заголовок поверх',html:
+  `<div style="position:absolute;inset:0;z-index:0">`+shotBox('inset:0;width:100%;height:100%;','Фото на фон')+`</div>`+
+  `<div style="position:absolute;inset:0;background:linear-gradient(180deg,#0000 32%,#000d);z-index:1"></div>`+
+  `<div style="position:absolute;left:72px;right:72px;bottom:64px;z-index:2;color:#fff">`+
+  `<div style="font:800 52px/1.05 var(--p-head);letter-spacing:-.03em;text-shadow:0 4px 30px #000b">Заголовок поверх фото</div>`+
+  `<div style="font:400 20px/1.4 var(--p-body);opacity:.85;margin-top:10px">Одна строка под заголовком</div></div>`}
+);
+$('stockgo').onclick=async()=>{const q=($('stockq')?.value||'').trim(),b=$('stockgo');if(!q){log('Напишите, что найти');return}
+  const old=b.textContent;b.disabled=true;b.textContent='Ищу…';status('Ищу стоковые фото: '+q);
+  try{const raw=await searchImages(q,4);let n=0;try{const r=JSON.parse(raw);n=Array.isArray(r)?r.length:0}catch(e){}
+    log(n?('Найдено фото: '+n+' — клик по снимку поставит его в рамку'):('Фото не нашлись: '+String(raw).slice(0,160)))}
+  catch(e){log('Поиск фото: '+e.message)}
+  b.disabled=false;b.textContent=old;status('Изображения')};
 /* ===== v12: источники — ссылки, PDF и Word читаются в браузере ===== */
 let srcs=[];
 const SRC_MAX=7000;
