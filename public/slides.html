@@ -85,6 +85,19 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
 .comp{padding:12px;border-top:1px solid var(--line)}
 .comp textarea{resize:none;min-height:84px}
 .comp .row{display:flex;gap:8px;margin-top:10px;align-items:center}
+.lib-list{display:flex;flex-direction:column;gap:6px;margin:0 0 16px}
+.lib-btn{display:flex;align-items:baseline;justify-content:space-between;gap:10px;width:100%;text-align:left;background:var(--panel2);color:var(--tx);border:1px solid var(--line);box-shadow:none;padding:9px 11px;border-radius:10px;font-weight:600;font-size:13px}
+.lib-btn:hover:not(:disabled){border-color:var(--ac)}
+.lib-btn small{color:var(--mut);font-weight:500;font-size:11.5px;text-align:right}
+.lib-pals{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 16px}
+.pal{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:7px;box-shadow:none;color:var(--tx);text-align:left}
+.pal.on{border-color:var(--ac);box-shadow:0 0 0 2px #6366f12e}
+.pal .palsw{display:flex;height:24px;border-radius:6px;overflow:hidden}
+.pal .palsw i{flex:1;height:100%}.pal b{font-size:11px;font-weight:600}
+.lib-fonts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 16px}
+.lf{display:flex;flex-direction:column;align-items:center;gap:3px;border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:8px 6px;box-shadow:none;color:var(--tx)}
+.lf.on{border-color:var(--ac);box-shadow:0 0 0 2px #6366f12e}
+.lf b{font-size:22px;line-height:1.1}.lf small{font-size:10.5px;color:var(--mut);text-align:center}
 #measure{position:fixed;left:-9999px;top:0;width:1280px;height:720px;border:0}
 #or-box{display:flex;flex-direction:column;gap:8px}
 .or-manual summary{cursor:pointer;font-size:12px;color:var(--dim,#98a1b3)}
@@ -126,11 +139,12 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
           <button class="chip" data-p="Питч стартапа: сервис доставки здоровой еды, 7 слайдов, тёмный современный стиль">Питч стартапа</button>
           <button class="chip" data-p="Урок по фотосинтезу для 6 класса, 6 слайдов, яркие цвета, простые схемы">Урок для школы</button>
           <button class="chip" data-p="Квартальный отчёт отдела продаж с ключевыми цифрами, строгий деловой стиль, 6 слайдов">Отчёт с цифрами</button>
-        </div></div>
+        </div>
+        <button class="g" id="libopen">Библиотека: колоды, палитры, шрифты, схемы</button></div>
     </div>
   </main>
   <aside class="side card">
-    <div class="tabs"><button id="t-ai" class="on">ИИ</button><button id="t-im">Изображения</button></div>
+    <div class="tabs"><button id="t-ai" class="on">ИИ</button><button id="t-im">Изображения</button><button id="t-lib">Библиотека</button></div>
     <div class="pane" id="p-ai">
       <div class="stat"><span class="dot"></span><span id="status">Ожидание</span></div>
       <div id="think"></div><div class="lbl" style="margin-top:14px">Журнал</div><div id="log"></div>
@@ -138,6 +152,13 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
     <div class="pane" id="p-im" hidden>
       <div class="hint">Загрузите фото или ZIP — ИИ получит их описания. Клик по картинке вставляет её в слайд, подпись можно править.</div>
       <div id="assets"></div>
+    </div>
+    <div class="pane" id="p-lib" hidden>
+      <div class="hint">Готовые колоды, палитры, шрифты и схемы. Палитра с шрифтом задают вид, любая схема добавляет слайд в том же стиле — всё сочетается.</div>
+      <div class="lbl" style="margin-top:12px">Готовые колоды</div><div id="lib-sets" class="lib-list"></div>
+      <div class="lbl">Палитры</div><div id="lib-pals" class="lib-pals"></div>
+      <div class="lbl">Шрифты</div><div id="lib-fonts" class="lib-fonts"></div>
+      <div class="lbl">Схемы слайдов</div><div id="lib-schemes" class="lib-list"></div>
     </div>
     <div class="comp">
       <textarea id="prompt" placeholder="Опишите презентацию или напишите правку: «сделай фон темнее», «слайд 3 короче»…   Ctrl+Enter — отправить"></textarea>
@@ -179,7 +200,7 @@ TOOLS.push(fn('search_images','Search stock photos on the internet and download 
 
 let slides=[],theme='',shown=[],mainKey='',sel=-1,pinned=false,msgs=[],ctl=null,stopped=false,lt=0;
 const clean=h=>h.replace(/<script/gi,'<!--').replace(/<\/script>/gi,'-->').replace(/\son\w+\s*=/gi,' data-x=');
-const pageHtml=s=>resolve(`<!doctype html><meta charset=utf-8><style>${BASE_CSS}${theme}</style><div class=slide>${s}</div>`);
+const pageHtml=s=>resolve(`<!doctype html><meta charset=utf-8><style>${BASE_CSS}${theme}${lookCSS()}</style><div class=slide>${s}</div>`);
 const log=t=>{$('log').textContent+=t+'\n';$('log').scrollTop=1e9};
 function status(t){$('status').textContent=t;postState()}
 
@@ -189,11 +210,11 @@ function render(){
   slides.forEach((s,i)=>{let t=$('s'+i);
     if(!t){t=document.createElement('div');t.className='th';t.id='s'+i;t.innerHTML='<iframe sandbox=""></iframe>';
       t.onclick=()=>{sel=i;pinned=true;render()};$('grid').appendChild(t)}
-    if(shown[i]!==s+theme){t.firstChild.srcdoc=pageHtml(s);shown[i]=s+theme}
+    if(shown[i]!==s+theme+(window.__lookStamp||'')){t.firstChild.srcdoc=pageHtml(s);shown[i]=s+theme+(window.__lookStamp||'')}
     t.classList.toggle('sel',i===sel)});
   while($('grid').children.length>slides.length)$('grid').lastChild.remove();
   if(sel>=slides.length)sel=slides.length-1;
-  const k=sel>=0?sel+'|'+slides[sel]+theme:'';
+  const k=sel>=0?sel+'|'+slides[sel]+theme+(window.__lookStamp||''):'';
   if(k!==mainKey){mainKey=k;$('main').srcdoc=sel>=0?pageHtml(slides[sel]):''}
   $('num').textContent=sel>=0?`Слайд ${sel+1} из ${slides.length}`:'';
     $('pdf').disabled=$('pptx').disabled=!slides.length;fit();postState();}
@@ -400,7 +421,7 @@ $('main').onload=()=>{const d=D();if(!d||!d.body)return;picked=null;
     d.addEventListener('mousemove',mv);d.addEventListener('mouseup',up)})};
 
 /* ===== v4: интерфейс ===== */
-const tab=n=>['ai','im'].forEach(k=>{$('p-'+k).hidden=k!==n;$('t-'+k).classList.toggle('on',k===n)});
+const tab=n=>['ai','im','lib'].forEach(k=>{$('p-'+k).hidden=k!==n;$('t-'+k).classList.toggle('on',k===n)});
 $('t-ai').onclick=()=>tab('ai');$('t-im').onclick=()=>tab('im');
 $('ph').addEventListener('click',()=>tab('im'));addEventListener('drop',()=>tab('im'));$('go').addEventListener('click',()=>tab('ai'));
 $('cfg').onclick=e=>{e.stopPropagation();$('settings').classList.toggle('open')};
@@ -581,4 +602,127 @@ addEventListener('message',e=>{
   postState();
 });
 postState();
+
+/* ===== v8: библиотека — колоды, палитры, шрифты и схемы слайдов ===== */
+let pal='indigo',font='inter';
+const PALS=[
+ {id:'indigo',name:'Индиго',bg:'#0f1224',tx:'#f2f4ff',mut:'#aab0cf',ac:'#7c8cff',ac2:'#a78bfa',line:'rgba(255,255,255,.14)',card:'rgba(255,255,255,.05)'},
+ {id:'graphite',name:'Графит',bg:'#15171c',tx:'#f4f5f7',mut:'#aeb2bc',ac:'#ffffff',ac2:'#9aa3b2',line:'rgba(255,255,255,.16)',card:'rgba(255,255,255,.06)'},
+ {id:'paper',name:'Бумага',bg:'#f7f5ef',tx:'#1b1c1f',mut:'#6a6d73',ac:'#d1502c',ac2:'#1f6f5c',line:'rgba(0,0,0,.15)',card:'rgba(0,0,0,.045)'},
+ {id:'ocean',name:'Океан',bg:'#0b2540',tx:'#eef6ff',mut:'#a6c0d8',ac:'#38bdf8',ac2:'#22d3ee',line:'rgba(255,255,255,.16)',card:'rgba(255,255,255,.06)'},
+ {id:'sunset',name:'Закат',bg:'#2a1230',tx:'#fff2fb',mut:'#d0b2cc',ac:'#fb7185',ac2:'#fbbf24',line:'rgba(255,255,255,.16)',card:'rgba(255,255,255,.06)'},
+ {id:'forest',name:'Лес',bg:'#0f1f1a',tx:'#eefaf3',mut:'#a4c3b5',ac:'#34d399',ac2:'#bef264',line:'rgba(255,255,255,.15)',card:'rgba(255,255,255,.05)'},
+ {id:'terra',name:'Терракота',bg:'#f3ece4',tx:'#241a15',mut:'#7a695e',ac:'#b4552d',ac2:'#2f4f4a',line:'rgba(0,0,0,.15)',card:'rgba(0,0,0,.045)'},
+ {id:'gold',name:'Ночь и золото',bg:'#101014',tx:'#f7f4ec',mut:'#b3aa99',ac:'#d4af37',ac2:'#e8dcc0',line:'rgba(212,175,55,.35)',card:'rgba(255,255,255,.05)'},
+ {id:'mint',name:'Мята',bg:'#eef7f4',tx:'#12211d',mut:'#5c716b',ac:'#0f766e',ac2:'#d97706',line:'rgba(0,0,0,.13)',card:'rgba(0,0,0,.04)'},
+ {id:'berry',name:'Ягода',bg:'#1a0f24',tx:'#fbf0ff',mut:'#c3a6d4',ac:'#e879f9',ac2:'#818cf8',line:'rgba(255,255,255,.15)',card:'rgba(255,255,255,.06)'}];
+const FONTS=[
+ {id:'inter',name:'Inter · строгий',head:"'Inter',system-ui,sans-serif",body:"'Inter',system-ui,sans-serif"},
+ {id:'serif',name:'Georgia · книжный',head:"Georgia,'Times New Roman',serif",body:'Inter,system-ui,sans-serif'},
+ {id:'grotesk',name:'Trebuchet · дружелюбный',head:"'Trebuchet MS',Inter,sans-serif",body:"'Trebuchet MS',Inter,sans-serif"},
+ {id:'classic',name:'Times · классика',head:"'Times New Roman',Georgia,serif",body:'Georgia,serif'},
+ {id:'tech',name:'Моно · техно',head:'ui-monospace,Menlo,Consolas,monospace',body:'Inter,system-ui,sans-serif'},
+ {id:'wide',name:'Verdana · крупный',head:'Verdana,Inter,sans-serif',body:'Verdana,Inter,sans-serif'}];
+const LAYOUT_CSS=`
+.look{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:20px;padding:64px;background:var(--p-bg);color:var(--p-tx);font-family:var(--p-body);overflow:hidden}
+.look .kick{font-size:18px;letter-spacing:.16em;text-transform:uppercase;font-weight:700;color:var(--p-ac)}
+.look .big{font-size:60px;line-height:1.02;letter-spacing:-.03em;font-weight:800;font-family:var(--p-head);margin:0}
+.look .mid{font-size:38px;line-height:1.1;letter-spacing:-.02em;font-weight:750;font-family:var(--p-head);margin:0}
+.look .lead{font-size:23px;line-height:1.45;color:var(--p-mut);margin:0;max-width:1000px}
+.look .bul{margin:0;padding-left:30px;font-size:23px;line-height:1.5;display:flex;flex-direction:column;gap:8px}
+.look .bul li::marker{color:var(--p-ac)}
+.look .row{display:flex;gap:52px;align-items:center}
+.look .col{flex:1;display:flex;flex-direction:column;gap:16px;min-width:0}
+.look .cards{display:flex;gap:18px}
+.look .card{flex:1;border:1px solid var(--p-line);border-radius:18px;padding:24px;display:flex;flex-direction:column;gap:8px;background:var(--p-card)}
+.look .card h3{font-size:24px;margin:0;font-family:var(--p-head);letter-spacing:-.01em}
+.look .card p{font-size:18px;line-height:1.45;color:var(--p-mut);margin:0}
+.look .stat-n{font-size:60px;line-height:1;font-weight:800;letter-spacing:-.03em;color:var(--p-ac);font-family:var(--p-head)}
+.look .stat-l{font-size:18px;color:var(--p-mut)}
+.look .quote{font-size:38px;line-height:1.25;font-weight:650;letter-spacing:-.02em;font-family:var(--p-head);margin:0}
+.look .who{font-size:19px;color:var(--p-mut)}
+.look .steps{display:flex;gap:18px}
+.look .step{flex:1;border-left:3px solid var(--p-ac);padding-left:16px}
+.look .step b{display:block;font-size:20px;margin-bottom:4px;font-family:var(--p-head)}
+.look .step span{font-size:17px;line-height:1.4;color:var(--p-mut)}
+.look .tags{display:flex;gap:10px;flex-wrap:wrap}
+.look .tag{font-size:16px;border:1px solid var(--p-line);border-radius:99px;padding:5px 13px;color:var(--p-mut)}
+`;
+function lookCSS(){const p=PALS.find(x=>x.id===pal)||PALS[0],f=FONTS.find(x=>x.id===font)||FONTS[0];
+  return `:root{--p-bg:${p.bg};--p-tx:${p.tx};--p-mut:${p.mut};--p-ac:${p.ac};--p-ac2:${p.ac2};--p-line:${p.line};--p-card:${p.card};--p-head:${f.head};--p-body:${f.body}}`+LAYOUT_CSS}
+const tagList=a=>a.map(t=>`<span class="tag">${t}</span>`).join('');
+const bullets=a=>a.map(b=>`<li>${b}</li>`).join('');
+const S_title=(k,h,lead,tags)=>`<div class="look"><div class="kick">${k}</div><h1 class="big">${h}</h1><p class="lead">${lead}</p><div class="tags">${tagList(tags)}</div></div>`;
+const S_points=(k,h,list)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><ul class="bul">${bullets(list)}</ul></div>`;
+const S_split=(k,h,lead,list)=>`<div class="look"><div class="kick">${k}</div><div class="row"><div class="col"><h2 class="mid">${h}</h2></div><div class="col"><p class="lead">${lead}</p><ul class="bul">${bullets(list)}</ul></div></div></div>`;
+const S_stats=(k,h,st)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="cards">${st.map(s=>`<div class="card"><div class="stat-n">${s[0]}</div><div class="stat-l">${s[1]}</div></div>`).join('')}</div></div>`;
+const S_quote=(text,who)=>`<div class="look"><p class="quote">«${text}»</p><div class="who">${who}</div></div>`;
+const S_steps=(k,h,st)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="steps">${st.map(s=>`<div class="step"><b>${s[0]}</b><span>${s[1]}</span></div>`).join('')}</div></div>`;
+const S_cards=(k,h,cards)=>`<div class="look"><div class="kick">${k}</div><h2 class="mid">${h}</h2><div class="cards">${cards.map(c=>`<div class="card"><h3>${c[0]}</h3><p>${c[1]}</p></div>`).join('')}</div></div>`;
+const S_final=(h,lead,tags)=>`<div class="look"><div class="kick">Финал</div><h2 class="mid">${h}</h2><p class="lead">${lead}</p><div class="tags">${tagList(tags)}</div></div>`;
+const SCHEMES=[
+ {id:'title',name:'Титул',hint:'крупный заголовок',make:()=>S_title('Раздел','Название презентации','Одна фраза: зачем смотреть доклад и что заберёт зритель.',['Автор','Компания','2026'])},
+ {id:'points',name:'Тезисы',hint:'заголовок и 3 пункта',make:()=>S_points('Главное','Три мысли, которые стоит запомнить',['Первая мысль — коротко и ясно','Вторая мысль с деталью','Третья мысль с примером'])},
+ {id:'split',name:'Две колонки',hint:'заголовок и пояснение',make:()=>S_split('Идея','Короткий заголовок слева','Пояснение справа: что это значит и почему важно.',['Первый аргумент','Второй аргумент'])},
+ {id:'stats',name:'Цифры',hint:'три крупные метрики',make:()=>S_stats('Цифры','Главные числа',[['48','клиентов'],['+34%','рост за год'],['96%','довольны']])},
+ {id:'quote',name:'Цитата',hint:'крупная мысль и автор',make:()=>S_quote('Хорошая презентация — это один человек и одна мысль.','Автор цитаты')},
+ {id:'steps',name:'Шаги',hint:'таймлайн из 4 шагов',make:()=>S_steps('План','Четыре шага',[['Шаг 1','Что делаем сначала'],['Шаг 2','Что дальше'],['Шаг 3','Проверка'],['Шаг 4','Итог']])},
+ {id:'cards',name:'Карточки',hint:'три блока с текстом',make:()=>S_cards('Разбор','Три составляющие',[['Простота','Без лишних деталей'],['Польза','Решает задачу'],['Скорость','Результат сразу']])},
+ {id:'compare',name:'Сравнение',hint:'было и стало',make:()=>S_cards('Сравнение','Было и стало',[['Было','Что не работало и почему'],['Стало','Что изменили и как'],['Итог','Что получили']])},
+ {id:'statement',name:'Один факт',hint:'крупное утверждение',make:()=>`<div class="look"><h2 class="big">Одна мысль на весь слайд — и пауза, чтобы её услышали.</h2></div>`},
+ {id:'final',name:'Финал',hint:'спасибо и контакты',make:()=>S_final('Спасибо!','Вопросы и обсуждение — после доклада.',['hello@example.ru','example.ru'])}];
+const SETS=[
+ {id:'pitch',name:'Питч стартапа',hint:'6 слайдов',slides:[
+  S_title('Питч 2026','Обеды по подписке','Готовим пять здоровых обедов в неделю и привозим к офису — без очередей и готовки.',['Москва','FoodTech','Seed']),
+  S_points('Проблема','Готовить некогда, а обед «на ходу» — дорого',['40 минут в день уходит на готовку и выбор еды','Средний чек обеда вне дома растёт на 18% в год','Половина доставок приходит холодной и поздно']),
+  S_cards('Решение','Что мы делаем',[['Меню','Пять блюд на неделю, меняется каждую пятницу'],['Доставка','Кухня рядом с офисами: обед за 15 минут'],['Цена','Одна подписка — дешевле похода в кафе']]),
+  S_stats('Рынок','Готовые обеды в Москве',[['48 млрд ₽','рынок доставки еды'],['2,4 млн','офисных сотрудников'],['34%','рост за год']]),
+  S_split('Экономика','15 минут вместо 40','Одна подписка закрывает обед пять дней в неделю, а кухня загружена весь день.',['Средний чек 390 ₽','Маржа 46% на обед','Выход на окупаемость — 9 месяцев']),
+  S_final('Нужно 12 млн ₽','Запускаем кухню и доставку в Москве: 1 000 обедов в день к концу года.',['hello@obedy.ru','+7 900 000-00-00','obedy.ru'])]},
+ {id:'report',name:'Квартальный отчёт',hint:'6 слайдов',slides:[
+  S_title('Итоги Q4 2026','Отдел продаж','Выручка выросла на треть, средний чек — на 12%, отток клиентов снизился вдвое.',['Продажи','Q4 2026','12 человек']),
+  S_stats('Цифры','Главное за квартал',[['48 млн ₽','выручка'],['+34%','к прошлому кварталу'],['12 400','активных клиентов']]),
+  S_points('Что сработало','Три решения квартала',['Новый прайс для среднего сегмента','Партнёрская программа с интеграторами','Еженедельная проверка воронки']),
+  S_cards('Риски','Что мешает расти',[['Долгие сделки','Цикл вырос до 46 дней'],['Один крупный клиент','18% всей выручки'],['Найм','Две вакансии открыты с ноября']]),
+  S_steps('План','Первый квартал 2027',[['Январь','Запуск партнёрской программы'],['Февраль','Новый прайс'],['Март','Найм двух менеджеров'],['Апрель','Итоги пилота']]),
+  S_final('Спасибо','Обсудим цифры и планы вместе на следующей неделе.',['sales@company.ru','Внутренний портал'])]},
+ {id:'lesson',name:'Урок',hint:'6 слайдов',slides:[
+  S_title('Биология · 6 класс','Фотосинтез','Как растения превращают свет в еду — и почему без них не было бы кислорода.',['Урок 12','45 минут','6 класс']),
+  S_points('Повторение','Что мы уже знаем',['Растения — живые организмы','Клетка — их основная часть','В клетке есть хлоропласты']),
+  S_steps('Процесс','Три шага фотосинтеза',[['Свет','Лист ловит солнечные лучи'],['Вода','Корни поднимают воду к листьям'],['Сахар','В хлоропластах образуется глюкоза']]),
+  S_cards('Факты','Что важно запомнить',[['Свет','Главный источник энергии'],['Вода','Нужна для реакции'],['Кислород','Выделяется как побочный продукт']]),
+  S_quote('Фотосинтез — единственный процесс, который делает еду из света.','Учебник биологии, глава 4'),
+  S_points('Практика','Задание на дом',['Зарисуйте лист и подпишите части','Объясните, что будет без света','Приведите два примера растений'])]},
+ {id:'launch',name:'Запуск продукта',hint:'5 слайдов',slides:[
+  S_title('Запуск','Новое приложение','Как мы выводим продукт на рынок за восемь недель — и что получим.',['Продукт','Маркетинг','2027']),
+  S_points('Цель','Что считаем успехом',['5 000 установок за первый месяц','30% возвращаются на второй день','Средняя оценка не ниже 4,5']),
+  S_steps('План','Восемь недель до запуска',[['Недели 1–2','Бета для 500 человек'],['Недели 3–4','Правки по отзывам'],['Недели 5–6','Пресс-релиз и партнёры'],['Недели 7–8','Публичный запуск']]),
+  S_split('Аудитория','Кому это нужно','Тем, кто каждый день решает одну и ту же задачу и устал от таблиц.',['Малые команды','Фрилансеры','Новые клиенты']),
+  S_final('Старт 14 января','Присоединяйтесь к бете — первые 500 мест бесплатно.',['beta@product.ru','product.ru/beta'])]}];
+const refreshLook=()=>{window.__lookStamp=pal+'|'+font;shown=[];mainKey='';render();renderLib();
+  if(!slides.some(s=>s.includes('class="look"')))log('Палитра и шрифт задают вид схем и готовых колодей — добавьте их из библиотеки')};
+function addScheme(id){const s=SCHEMES.find(x=>x.id===id);if(!s)return;
+  slides.push(clean(s.make()));sel=slides.length-1;pinned=true;render();log('Слайд по схеме: '+s.name)}
+function addSet(id){const s=SETS.find(x=>x.id===id);if(!s)return;
+  if(slides.length&&!confirm('Заменить текущие слайды колодой «'+s.name+'»?'))return;
+  slides=s.slides.slice();sel=0;pinned=true;shown=[];mainKey='';render();log('Колода: '+s.name+' — '+slides.length+' слайдов')}
+function renderLib(){
+  const el=(t,c)=>{const d=document.createElement('div');d.className=t;return d};
+  const sets=$('lib-sets');sets.replaceChildren(...SETS.map(s=>{const b=document.createElement('button');
+    b.className='lib-btn';b.innerHTML=`<span>${s.name}</span><small>${s.hint}</small>`;b.onclick=()=>addSet(s.id);return b}));
+  const pals=$('lib-pals');pals.replaceChildren(...PALS.map(p=>{const b=document.createElement('button');
+    b.className='pal'+(p.id===pal?' on':'');b.title=p.name;
+    b.innerHTML=`<span class="palsw"><i style="background:${p.bg}"></i><i style="background:${p.tx}"></i><i style="background:${p.ac}"></i><i style="background:${p.ac2}"></i></span><b>${p.name}</b>`;
+    b.onclick=()=>{pal=p.id;refreshLook();log('Палитра: '+p.name)};return b}));
+  const fonts=$('lib-fonts');fonts.replaceChildren(...FONTS.map(f=>{const b=document.createElement('button');
+    b.className='lf'+(f.id===font?' on':'');b.title=f.name;
+    b.innerHTML=`<b style="font-family:${f.head}">Aa</b><small>${f.name}</small>`;
+    b.onclick=()=>{font=f.id;refreshLook();log('Шрифт: '+f.name)};return b}));
+  const sch=$('lib-schemes');sch.replaceChildren(...SCHEMES.map(s=>{const b=document.createElement('button');
+    b.className='lib-btn';b.innerHTML=`<span>+ ${s.name}</span><small>${s.hint}</small>`;b.onclick=()=>addScheme(s.id);return b}));
+}
+$('t-lib').onclick=()=>tab('lib');
+$('libopen').onclick=()=>{tab('lib');$('settings').classList.remove('open')};
+window.__lookStamp=pal+'|'+font;
+renderLib();
 </script></body></html>
