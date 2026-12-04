@@ -108,6 +108,7 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
 #srcst{margin-top:8px;min-height:18px}
 #measure{position:fixed;left:-9999px;top:0;width:1280px;height:720px;border:0}
 #or-box,#oak-box{display:flex;flex-direction:column;gap:8px}
+#oak-st.ok{color:#34d399}#oak-st.err{color:#f87171}#cfgd{margin-top:2px}
 .or-manual summary{cursor:pointer;font-size:12px;color:var(--dim,#98a1b3)}
 .or-manual .hint a{color:inherit}
 @media(max-width:1100px){.app{height:auto;grid-template-columns:150px minmax(0,1fr)}.side{grid-column:1/-1;height:580px}.canvas{min-height:380px}#mainwrap{width:100%}}
@@ -124,6 +125,7 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
   <div id="oak-box" hidden>
     <label class="f">Ключ One AI API Key<input id="oak-key" type="password" placeholder="sk-…" autocomplete="off"></label>
     <button id="oaksave">Сохранить ключ</button><button class="g" id="oakref" hidden>↻ Обновить список моделей</button>
+    <div class="hint" id="oak-st"></div>
     <div class="hint">Один ключ на Claude, GPT, Grok, DeepSeek, GLM и Kimi. Бесплатно: 47 моделей с <code>:free</code>, 100 запросов и 3 млн токенов в день, $10 на старте. Ключ: <a href="https://oneaiapikey.com/console/sign-up?aff=sNoE" target="_blank" rel="noopener">oneaiapikey.com</a>. Запросы идут через релей сайта /oneai: сервис не принимает запросы из браузера.</div>
   </div>
   <label class="f" id="ds-key">DeepSeek API key<input id="key" type="password" placeholder="sk-…" autocomplete="off"></label>
@@ -131,6 +133,7 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
   <label class="f">Pexels API key — стоковые фото<input id="pexels" placeholder="необязательно; без него поиск в Wikimedia Commons"></label>
   <label class="f" id="ds-base">Base URL API (или ваш прокси)<input id="base" value="https://api.deepseek.com"></label>
   <div class="hint">Ключи хранятся только в вашем браузере и уходят напрямую в API.</div>
+  <button id="cfgd" class="g">Готово</button>
 </div>
 <div class="app">
   <aside class="rail card"><div class="lbl">Слайды</div><div id="grid"></div></aside>
@@ -1390,4 +1393,45 @@ function savePhotos(){if(!window.__phReady)return;
     if(assets.length){shown=[];mainKey='';render();status('Фото восстановлены: '+assets.length)}
   }catch(e){window.__phReady=true}}
 )();
+
+/* ===== v16: ключ One AI API Key проверяется сразу, результат и ошибки — на месте ===== */
+(function(){
+  const note=(t,k)=>{const el=$('oak-st');el.textContent=t;el.className='hint'+(k?' '+k:'')};
+  const fail=e=>{const m=String((e&&e.message)||e||'неизвестная ошибка');
+    status('Ошибка ключа');note('✗ Ключ не принят: '+m,'err');log('One AI API Key: ключ не принят — '+m)};
+  async function check(k){
+    const r=await fetch(OAKB+'/models',{headers:{Authorization:'Bearer '+k}});
+    const raw=await r.text();let j=null;try{j=JSON.parse(raw)}catch(e){}
+    if(!r.ok){const em=(j&&j.error&&(j.error.message||j.error))||raw.slice(0,160)||('HTTP '+r.status);
+      throw new Error(String(em).replace(/\s*\(request id:[^)]*\)/ig,'').slice(0,200))}
+    const rows=((j&&j.data)||[]).filter(m=>m&&m.id).map(m=>({id:m.id,name:m.id,
+      pricing:{prompt:/:free$/.test(m.id)?0:NaN,completion:/:free$/.test(m.id)?0:NaN}}));
+    if(!rows.length)throw new Error('сервис вернул пустой список моделей для этого ключа');
+    return rows;
+  }
+  function apply(rows){orAll=rows;freeIds=rows.filter(isFree).map(m=>m.id);
+    prov='oak';localStorage.prov='oak';syncProv()}
+  $('oaksave').onclick=async()=>{
+    const k=$('oak-key').value.trim();
+    if(!/^sk-/.test(k))return note('Ключ начинается с sk- — скопируйте его в консоли oneaiapikey, раздел Keys.','err');
+    const b=$('oaksave'),old=b.textContent;b.disabled=true;b.textContent='Проверяю…';note('Проверяю ключ на сервере…');
+    try{const rows=await check(k);
+      oakKey=k;localStorage.oakkey=k;shareOak(k);$('oak-key').value='';apply(rows);
+      const nf=rows.filter(isFree).length;
+      status('Ключ работает');note(`✓ Ключ работает: моделей ${rows.length}, бесплатных ${nf}. Можно писать задачу.`,'ok');
+      log(`One AI API Key: ключ проверен — моделей ${rows.length}, бесплатных ${nf}`);
+      setTimeout(()=>$('settings').classList.remove('open'),1500);
+    }catch(e){fail(e)}finally{b.disabled=false;b.textContent=old}
+  };
+  $('oakref').onclick=async()=>{
+    if(!oakKey)return note('Сначала сохраните ключ.','err');
+    const b=$('oakref'),old=b.textContent;b.disabled=true;b.textContent='Обновляю…';
+    try{const rows=await check(oakKey);apply(rows);
+      note(`✓ Моделей ${rows.length}, бесплатных ${rows.filter(isFree).length}.`,'ok')}
+    catch(e){fail(e)}finally{b.disabled=false;b.textContent=old}
+  };
+  $('cfgd').onclick=()=>$('settings').classList.remove('open');
+  if((localStorage.oakkey||sharedOak())&&prov==='oak')
+    note('Ключ сохранён в этом браузере. Нажмите «↻ Обновить список моделей», чтобы проверить его снова.');
+})();
 </script></body></html>

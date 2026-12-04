@@ -1891,6 +1891,9 @@ textarea {
   border-radius: 8px;
   padding: 8px 10px;
 }
+.ai-keyerr {
+  color: #ffb4b4;
+}
 .ai-composer {
   display: flex;
   flex-direction: column;

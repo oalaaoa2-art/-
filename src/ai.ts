@@ -514,7 +514,14 @@ export async function listModels(config: AiConfig): Promise<LiveModel[]> {
   if (config.apiKey.trim()) headers.Authorization = `Bearer ${config.apiKey.trim()}`;
   const res = await fetch(url, { headers });
   const text = await res.text();
-  if (!res.ok) throw new Error(friendlyError(res.status, text));
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(
+        `Сервис не принял этот ключ (HTTP ${res.status}). Скопируйте ключ заново в консоли провайдера — он показывается полностью только при создании.`
+      );
+    }
+    throw new Error(friendlyError(res.status, text));
+  }
   let json: { data?: { id?: unknown; pricing?: { prompt?: unknown; completion?: unknown } }[] };
   try {
     json = JSON.parse(text) as typeof json;

@@ -57,6 +57,7 @@ export default function AiPanel({
   const [orBusy, setOrBusy] = useState(false);
   const [live, setLive] = useState<LiveModel[]>([]);
   const [liveBusy, setLiveBusy] = useState(false);
+  const [liveError, setLiveError] = useState('');
   const [liveTick, setLiveTick] = useState(0);
   const chatRef = useRef<HTMLDivElement | null>(null);
 
@@ -84,12 +85,25 @@ export default function AiPanel({
     }
     let alive = true;
     setLiveBusy(true);
+    setLiveError('');
     listModels(config)
       .then((rows) => {
-        if (alive) setLive(rows);
+        if (!alive) return;
+        setLive(rows);
+        // Ключ работает: если сохранённая модель исчезла у провайдера, берём первую бесплатную.
+        if (rows.length) {
+          setConfig((prev) =>
+            rows.some((m) => m.id === prev.model)
+              ? prev
+              : { ...prev, model: (rows.find((m) => m.free) ?? rows[0]).id }
+          );
+        }
       })
-      .catch(() => {
-        if (alive) setLive([]);
+      .catch((e) => {
+        if (alive) {
+          setLive([]);
+          setLiveError(e instanceof Error ? e.message : String(e));
+        }
       })
       .finally(() => {
         if (alive) setLiveBusy(false);
@@ -382,11 +396,15 @@ export default function AiPanel({
                   >
                     {liveBusy ? '…' : '↻'} Список моделей
                   </button>
-                  {!!live.length && (
-                    <p className="hint">
-                      У ключа: моделей {live.length}, бесплатных {live.filter((m) => m.free).length}
-                    </p>
-                  )}
+                  <p className={`hint ${liveError ? 'ai-keyerr' : ''}`}>
+                    {liveBusy
+                      ? 'Проверяю ключ у провайдера…'
+                      : liveError
+                        ? `⚠ Ключ не принят. ${liveError}`
+                        : live.length
+                          ? `✓ Ключ работает: моделей ${live.length}, бесплатных ${live.filter((m) => m.free).length}`
+                          : ''}
+                  </p>
                 </>
               )}
             </>
