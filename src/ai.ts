@@ -4,7 +4,14 @@ import { FONTS } from './fonts';
 
 /* -------------------------------- providers -------------------------------- */
 
-export type AiProviderId = 'pollinations' | 'gemini' | 'groq' | 'openrouter' | 'deepseek' | 'custom';
+export type AiProviderId =
+  | 'pollinations'
+  | 'gemini'
+  | 'groq'
+  | 'openrouter'
+  | 'oneaiapikey'
+  | 'deepseek'
+  | 'custom';
 
 export type AiConfig = {
   provider: AiProviderId;
@@ -25,6 +32,57 @@ export type AiProvider = {
   hint: string;
   free: boolean;
 };
+
+/** Бесплатные id One AI API Key: 47 моделей с :free (список проверен 4 декабря 2026). */
+export const ONEAI_FREE_MODELS = [
+  'gpt-6-luna:free',
+  'deepseek-v4-flash:free',
+  'deepseek-v4-flash-0731:free',
+  'deepseek-v4-flash-0731-1:free',
+  'deepseek-v4-flash-0731-thinking:free',
+  'deepseek-deepseek-v4.1-flash:free',
+  'z-ai-glm-5.3:free',
+  'z-ai-glm-5.3-flash:free',
+  'qwen-qwen3.8-27b:free',
+  'qwen3.8-27b-uncensored:free',
+  'moonshotai-kimi-k3.1-pro:free',
+  'nvidia-nemotron-3-ultra-550b-a55b:free',
+  'nvidia-nemotron-3-ultra-550b-a55b-1:free',
+  'nemotron-3-ultra-550b-a55b-uncensored:free',
+  'nemotron-3-nano-omni-30b-a3b-reasoning:free',
+  'nemotron-3.5-super-vl:free',
+  'nemotron-3-5-lightning:free',
+  'gemma-4-31b-it:free',
+  'gemma4-31b:free',
+  'llama-3.3-70b-instruct:free',
+  'grok-4.7-fast:free',
+  'ernie-5.5-flash-preview:free',
+  'ernie-5.5-flash-preview-1:free',
+  'ernie-5.5-flash-preview-2:free',
+  'glm-4.6v-flash:free',
+  'glm-4.6v-flash-1:free',
+  'glm-4.7-flash:free',
+  'glm-4.7-flash-1:free',
+  'hy4-flash:free',
+  'longcat-2.5:free',
+  'solar-mini4:free',
+  'jais-3-mova-36b-a4b:free',
+  'nvidia-mistral-large-4-1t-a52b:free',
+  'laguna-xs-2.1:free',
+  'laguna-xs-2.1-1:free',
+  'laguna-xs-2.1-uncensored:free',
+  'lfm-3-1-7b:free',
+  'beam-1-0:free',
+  'k2-horizon-375b-a23b:free',
+  'k2-horizon-375b-a23b-uncensored:free',
+  'minimaxai-minimax-m3-1-flash:free',
+  'nvidia-deepseek-v4-1-flash:free',
+  'dealignai-deepseek-v4.1-flash-uncensored-fp8:free',
+  'dealignai-glm-5.3-flash-uncensored-fp8:free',
+  'dealignai-glm-5.3-uncensored-fp8:free',
+  'stepaudio-3-chat-preview:free',
+  'roleplay-chat:free',
+];
 
 export const AI_PROVIDERS: AiProvider[] = [
   {
@@ -72,6 +130,17 @@ export const AI_PROVIDERS: AiProvider[] = [
       'google/gemini-2.0-flash-exp:free',
     ],
     hint: 'Войдите в один клик кнопкой ниже — OpenRouter выдаст ключ без карты, деньги не нужны. Можно и вставить свой ключ: модели с суффиксом :free не тратят деньги.',
+    free: true,
+  },
+  {
+    id: 'oneaiapikey',
+    name: 'One AI API Key',
+    tagline: '47 бесплатных моделей, один ключ',
+    badge: 'free',
+    needsKey: true,
+    keyUrl: 'https://oneaiapikey.com/console/sign-up?aff=sNoE',
+    models: ONEAI_FREE_MODELS,
+    hint: 'Один ключ на Claude, GPT, Grok, DeepSeek, GLM, Kimi и других: 47 бесплатных моделей с :free делят 100 запросов и 3 млн токенов в день, плюс $10 на старте. Ключ хранится только в браузере, а запросы идут через маленький релей сайта (/oneai) — сам сервис браузерные запросы не принимает.',
     free: true,
   },
   {
@@ -265,6 +334,8 @@ const OPENAI_URLS: Record<string, string> = {
   pollinations: 'https://text.pollinations.ai/openai',
   groq: 'https://api.groq.com/openai/v1/chat/completions',
   openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+  // Тот же путь есть в dev-прокси (vite.config.ts) и в релее воркера (deploy/worker.mjs).
+  oneaiapikey: '/oneai/chat/completions',
   deepseek: 'https://api.deepseek.com/chat/completions',
 };
 
@@ -312,6 +383,7 @@ function friendlyError(status: number, body: string): string {
     return 'Провайдер не принял ключ. Проверьте API-ключ в настройках подключения — он должен быть от того же сервиса, что выбран выше.';
   }
   if (status === 402) return 'Провайдер отклонил запрос: исчерпан бесплатный лимит или баланс. Подождите минуту или смените провайдера (Gemini и Groq работают с бесплатным ключом).';
+  if (status === 403) return 'Провайдер отклонил запрос: закончился баланс, дневной лимит или ключу не разрешена эта модель. Проверьте ключ и модель.';
   if (status === 429) return 'Слишком много запросов: бесплатный лимит исчерпан. Подождите минуту или смените провайдера.';
   if (status === 404) return 'Модель или адрес не найдены. Проверьте название модели и базовый URL.';
   if (status === 400) {
@@ -387,8 +459,10 @@ async function sendPrompt(config: AiConfig, pass: PromptPass): Promise<string> {
     if (config.apiKey.trim()) headers.Authorization = `Bearer ${config.apiKey.trim()}`;
     if (config.provider === 'openrouter') {
       headers['HTTP-Referer'] = location.origin;
-      headers['X-Title'] = 'Реактор';
+      headers['X-Title'] = 'Reactor';
     }
+    // X-Title только латиницей: другое значение заголовка fetch отклоняет.
+    if (config.provider === 'oneaiapikey') headers['X-Title'] = 'Reactor';
     const body: Record<string, unknown> = {
       model,
       messages: [
@@ -396,7 +470,10 @@ async function sendPrompt(config: AiConfig, pass: PromptPass): Promise<string> {
         ...trimmedHistory,
         { role: 'user', content: text },
       ],
-      temperature: config.provider === 'pollinations' ? 0.25 : 0.2,
+      // Некоторые модели oneaiapikey принимают только температуру по умолчанию — не передаём её.
+      ...(config.provider === 'oneaiapikey'
+        ? {}
+        : { temperature: config.provider === 'pollinations' ? 0.25 : 0.2 }),
       max_tokens: 4096,
     };
     if (pass.json && config.provider !== 'pollinations') body.response_format = { type: 'json_object' };
@@ -415,6 +492,52 @@ async function sendPrompt(config: AiConfig, pass: PromptPass): Promise<string> {
 
   if (!content) throw new Error('Модель вернула пустой ответ. Попробуйте ещё раз или выберите другую модель.');
   return content;
+}
+
+/* ------------------------------- model list -------------------------------- */
+
+/** Где провайдер отдаёт список моделей, доступных этому ключу. */
+export const MODEL_LIST_URLS: Partial<Record<AiProviderId, string>> = {
+  openrouter: 'https://openrouter.ai/api/v1/models',
+  oneaiapikey: '/oneai/models',
+};
+
+export type LiveModel = { id: string; free: boolean };
+
+/** GET /models: живой список моделей ключа, чтобы в подсказках не было устаревших id. */
+export async function listModels(config: AiConfig): Promise<LiveModel[]> {
+  const base = config.provider === 'custom' ? normalizeBase(config.baseUrl) : '';
+  const url =
+    config.provider === 'custom' ? (base ? `${base}/models` : '') : MODEL_LIST_URLS[config.provider] ?? '';
+  if (!url) return [];
+  const headers: Record<string, string> = {};
+  if (config.apiKey.trim()) headers.Authorization = `Bearer ${config.apiKey.trim()}`;
+  const res = await fetch(url, { headers });
+  const text = await res.text();
+  if (!res.ok) throw new Error(friendlyError(res.status, text));
+  let json: { data?: { id?: unknown; pricing?: { prompt?: unknown; completion?: unknown } }[] };
+  try {
+    json = JSON.parse(text) as typeof json;
+  } catch {
+    throw new Error('Список моделей пришёл не в JSON.');
+  }
+  const rows = Array.isArray(json.data) ? json.data : [];
+  const seen = new Set<string>();
+  return rows
+    .map((m) => {
+      const id = typeof m.id === 'string' ? m.id : '';
+      const prompt = Number(m.pricing?.prompt);
+      const completion = Number(m.pricing?.completion);
+      const free = /:free$/.test(id) || (m.pricing !== undefined && prompt === 0 && completion === 0);
+      return { id, free };
+    })
+    .filter((m) => {
+      if (!m.id || seen.has(m.id)) return false;
+      seen.add(m.id);
+      return true;
+    })
+    .sort((a, b) => Number(b.free) - Number(a.free) || a.id.localeCompare(b.id))
+    .slice(0, 300);
 }
 
 /* ------------------------------ two-step pass ------------------------------ */

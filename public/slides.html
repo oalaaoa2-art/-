@@ -107,7 +107,7 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
 #p-src textarea{min-height:78px;resize:vertical}
 #srcst{margin-top:8px;min-height:18px}
 #measure{position:fixed;left:-9999px;top:0;width:1280px;height:720px;border:0}
-#or-box{display:flex;flex-direction:column;gap:8px}
+#or-box,#oak-box{display:flex;flex-direction:column;gap:8px}
 .or-manual summary{cursor:pointer;font-size:12px;color:var(--dim,#98a1b3)}
 .or-manual .hint a{color:inherit}
 @media(max-width:1100px){.app{height:auto;grid-template-columns:150px minmax(0,1fr)}.side{grid-column:1/-1;height:580px}.canvas{min-height:380px}#mainwrap{width:100%}}
@@ -119,8 +119,13 @@ button.chip{background:var(--panel2);color:var(--tx);border:1px solid var(--line
   <button id="hlogin">Войти через OpenRouter</button><button class="g" id="cfg">⚙ Настройки</button>
 </header>
 <div id="settings" class="card">
-  <div class="seg" id="pv"><button id="pv-ds">DeepSeek (свой ключ)</button><button id="pv-or" class="g">OpenRouter · бесплатно</button></div>
+  <div class="seg" id="pv"><button id="pv-ds">DeepSeek (свой ключ)</button><button id="pv-or" class="g">OpenRouter · бесплатно</button><button id="pv-oak" class="g">One AI API Key · 47 бесплатных</button></div>
   <div id="or-box" hidden><button id="login">Войти через OpenRouter</button><button class="g" id="logout" hidden>Выйти</button><button class="g" id="mref" hidden>↻ Обновить список моделей</button><div class="hint" id="or-st"></div><details class="or-manual"><summary>Вход не открывается? Вставьте ключ вручную</summary><label class="f">Ключ OpenRouter<input id="orkey-manual" type="password" placeholder="sk-or-v1-…" autocomplete="off"></label><button class="g" id="orsave">Сохранить ключ</button><div class="hint">Создать ключ: <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>. Ключ останется только в этом браузере.</div></details></div>
+  <div id="oak-box" hidden>
+    <label class="f">Ключ One AI API Key<input id="oak-key" type="password" placeholder="sk-…" autocomplete="off"></label>
+    <button id="oaksave">Сохранить ключ</button><button class="g" id="oakref" hidden>↻ Обновить список моделей</button>
+    <div class="hint">Один ключ на Claude, GPT, Grok, DeepSeek, GLM и Kimi. Бесплатно: 47 моделей с <code>:free</code>, 100 запросов и 3 млн токенов в день, $10 на старте. Ключ: <a href="https://oneaiapikey.com/console/sign-up?aff=sNoE" target="_blank" rel="noopener">oneaiapikey.com</a>. Запросы идут через релей сайта /oneai: сервис не принимает запросы из браузера.</div>
+  </div>
   <label class="f" id="ds-key">DeepSeek API key<input id="key" type="password" placeholder="sk-…" autocomplete="off"></label>
   <label class="f">Модель<input id="msearch" placeholder="Поиск среди моделей OpenRouter…" hidden><select id="model"><option value="deepseek-chat">deepseek-chat — быстрее</option><option value="deepseek-reasoner">deepseek-reasoner — думает дольше</option></select></label>
   <label class="f">Pexels API key — стоковые фото<input id="pexels" placeholder="необязательно; без него поиск в Wikimedia Commons"></label>
@@ -301,7 +306,7 @@ function live(c){ // рисуем слайд по мере поступлени�
   let s;try{s=JSON.parse('"'+h[1].replace(/\\$/,'')+'"')}catch{return}
   const i=n[1]-1;while(slides.length<=i)slides.push('');slides[i]=clean(s);if(!pinned)sel=i;render();}
 async function stream(){
-  ctl=new AbortController();if(!API().key){$('settings').classList.add('open');throw new Error('Нужен ключ: войдите через OpenRouter или введите ключ DeepSeek')}
+  ctl=new AbortController();if(!API().key){$('settings').classList.add('open');throw new Error('Нужен ключ: войдите через OpenRouter, вставьте ключ DeepSeek или One AI API Key')}
   const r=await fetch(API().base+'/chat/completions',{method:'POST',signal:ctl.signal,
     headers:{'Content-Type':'application/json',Authorization:'Bearer '+API().key,...API().extra},
     body:JSON.stringify({model:$('model').value,messages:API().or?msgs.map(({reasoning_content,...r})=>r):msgs,tools:TOOLS,stream:true})});
@@ -652,10 +657,15 @@ const ORO='slidesai';                 // метка сообщений межд�
 /* Ключ OpenRouter один на оба режима: вход в конструкторе подходит презентациям и наоборот. */
 function sharedKey(){try{const c=JSON.parse(localStorage.getItem('reactor.ai.v1')||'{}');return c&&c.provider==='openrouter'&&typeof c.apiKey==='string'?c.apiKey:''}catch(e){return''}}
 function shareKey(key){try{const raw=localStorage.getItem('reactor.ai.v1'),c=raw?JSON.parse(raw):null;if(!c||c.provider!=='openrouter')return;c.apiKey=key;localStorage.setItem('reactor.ai.v1',JSON.stringify(c))}catch(e){}}
-let prov=localStorage.prov||(sharedKey()?'or':'ds'),orKey=localStorage.orkey||sharedKey(),orModels=null;
+function sharedOak(){try{const c=JSON.parse(localStorage.getItem('reactor.ai.v1')||'{}');return c&&c.provider==='oneaiapikey'&&typeof c.apiKey==='string'?c.apiKey:''}catch(e){return''}}
+function shareOak(key){try{const raw=localStorage.getItem('reactor.ai.v1'),c=raw?JSON.parse(raw):null;if(!c||c.provider!=='oneaiapikey')return;c.apiKey=key;localStorage.setItem('reactor.ai.v1',JSON.stringify(c))}catch(e){}}
+let prov=localStorage.prov||(sharedKey()?'or':'ds'),orKey=localStorage.orkey||sharedKey(),oakKey=localStorage.oakkey||sharedOak(),orModels=null;
 let orPending='';                      // verifier текущей попытки входа (в памяти страницы)
+const OAKB='/oneai';                   // релей сайта: oneaiapikey не пускает браузеры напрямую (CORS)
 const API=()=>prov==='or'
   ?{or:1,base:ORB,key:orKey,extra:{'HTTP-Referer':location.origin,'X-Title':'Slides AI'}}
+  :prov==='oak'
+  ?{or:0,oak:1,base:OAKB,key:oakKey,extra:{'X-Title':'Slides AI'}}
   :{or:0,base:$('base').value.replace(/\/$/,''),key:$('key').value.trim(),extra:{}};
 const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 function keepVerifier(v){orPending=v;
@@ -716,7 +726,9 @@ async function orFinish(code){
 }
 let orAll=[],freeIds=[];
 const isFree=m=>+m.pricing.prompt===0&&+m.pricing.completion===0;
-const mLabel=m=>isFree(m)?(m.name||m.id):`${m.name||m.id} · $${(m.pricing.prompt*1e6).toFixed(2)}/${(m.pricing.completion*1e6).toFixed(2)} за 1М`;
+const mLabel=m=>{const p=+m.pricing.prompt,c=+m.pricing.completion;
+  if(isFree(m)||!isFinite(p)||!isFinite(c))return m.name||m.id;
+  return `${m.name||m.id} · $${(p*1e6).toFixed(2)}/${(c*1e6).toFixed(2)} за 1М`};
 const nextFree=c=>{if(!freeIds.length)return null;const n=freeIds[(freeIds.indexOf(c)+1)%freeIds.length];return n===c?null:n};
 function renderModels(){const sel=$('model'),f=$('msearch').value.trim().toLowerCase(),keep=localStorage.ormodel||'__auto';
   const match=m=>!f||(m.name+' '+m.id).toLowerCase().includes(f);
@@ -726,7 +738,16 @@ function renderModels(){const sel=$('model'),f=$('msearch').value.trim().toLower
   const has=v=>[...sel.options].some(o=>o.value===v);
   if(has(keep))sel.value=keep;else if(f&&sel.options.length>1){sel.selectedIndex=1;localStorage.ormodel=sel.value}else sel.value='__auto'}
 async function fillModels(){const sel=$('model');
-  $('msearch').hidden=prov!=='or';$('mref').hidden=prov!=='or'||!orKey;
+  $('msearch').hidden=prov!=='or';$('mref').hidden=prov!=='or'||!orKey;$('oakref').hidden=prov!=='oak'||!oakKey;
+  if(prov==='oak'){
+    if(!oakKey){sel.replaceChildren(new Option('Сначала вставьте ключ One AI API Key','__none'));return}
+    try{if(!orAll.length){const j=await(await fetch(API().base+'/models',{headers:{Authorization:'Bearer '+oakKey}})).json();
+        orAll=(j.data||[]).filter(m=>m&&m.id).map(m=>({id:m.id,name:m.id,
+          pricing:{prompt:/:free$/.test(m.id)?0:NaN,completion:/:free$/.test(m.id)?0:NaN}}));
+        freeIds=orAll.filter(isFree).map(m=>m.id)}
+      $('msearch').placeholder=`Поиск: ${orAll.length} моделей, ${freeIds.length} бесплатных`;renderModels()}
+    catch(e){log('Не удалось загрузить список моделей One AI API Key: '+e.message)}
+    return}
   if(prov!=='or'){sel.replaceChildren(new Option('deepseek-chat — быстрее','deepseek-chat'),new Option('deepseek-reasoner — думает дольше','deepseek-reasoner'));
     sel.value=localStorage.dsmodel||'deepseek-chat';if(!sel.value)sel.value='deepseek-chat';return}
   try{if(!orAll.length){const j=await(await fetch(ORB+'/models')).json();
@@ -736,20 +757,26 @@ async function fillModels(){const sel=$('model');
     $('msearch').placeholder=`Поиск: ${orAll.length} моделей, ${freeIds.length} бесплатных`;renderModels()}
   catch(e){log('Не удалось загрузить список моделей: '+e.message)}}
 function syncProv(){const li=!!orKey;
-  $('pv-ds').classList.toggle('g',prov!=='ds');$('pv-or').classList.toggle('g',prov!=='or');
-  $('ds-key').hidden=$('ds-base').hidden=prov==='or';$('or-box').hidden=prov!=='or';
+  $('pv-ds').classList.toggle('g',prov!=='ds');$('pv-or').classList.toggle('g',prov!=='or');$('pv-oak').classList.toggle('g',prov!=='oak');
+  $('ds-key').hidden=$('ds-base').hidden=prov!=='ds';$('or-box').hidden=prov!=='or';$('oak-box').hidden=prov!=='oak';
   $('login').textContent=li?'Переподключить OpenRouter':'Войти через OpenRouter';$('logout').hidden=!li;
   $('or-st').textContent=li?'Вы вошли. В списке бесплатные модели с поддержкой инструментов; у них действуют лимиты запросов.'
     :'Откроется небольшое окно OpenRouter, ключ создастся автоматически и сохранится только в вашем браузере.';
   $('hlogin').hidden=$('login2').hidden=li;fillModels()}
-$('pv-ds').onclick=()=>{prov='ds';localStorage.prov='ds';syncProv()};
-$('pv-or').onclick=()=>{prov='or';localStorage.prov='or';syncProv()};
+$('pv-ds').onclick=()=>{prov='ds';localStorage.prov='ds';orAll=[];freeIds=[];syncProv()};
+$('pv-or').onclick=()=>{prov='or';localStorage.prov='or';orAll=[];freeIds=[];syncProv()};
+$('pv-oak').onclick=()=>{prov='oak';localStorage.prov='oak';orAll=[];freeIds=[];syncProv()};
+$('oaksave').onclick=()=>{const k=$('oak-key').value.trim();
+  if(!/^sk-/.test(k)){status('Ошибка ключа');log('Ключ One AI API Key начинается с sk-');return}
+  oakKey=k;localStorage.oakkey=k;shareOak(k);orAll=[];freeIds=[];$('oak-key').value='';
+  status('Ключ сохранён');log('One AI API Key: ключ сохранён только в этом браузере');syncProv()};
+$('oakref').onclick=()=>{orAll=[];freeIds=[];fillModels()};
 $('login').onclick=$('hlogin').onclick=$('login2').onclick=()=>orLogin().catch(e=>{status('Ошибка входа');log('Вход не удался: '+e.message)});
 $('logout').onclick=()=>{orKey='';localStorage.removeItem('orkey');syncProv()};
 $('orsave').onclick=()=>{const k=$('orkey-manual').value.trim();
   if(!/^sk-or-/.test(k)){status('Ошибка входа');log('Ключ OpenRouter должен начинаться с sk-or-');return}
   orApplyKey(k);$('orkey-manual').value=''};
-$('model').onchange=()=>{localStorage[prov==='or'?'ormodel':'dsmodel']=$('model').value};
+$('model').onchange=()=>{localStorage[prov==='ds'?'dsmodel':'ormodel']=$('model').value};
 /* Вернулись из OpenRouter: код приходит в маленькое окно входа или на саму страницу. */
 (function(){
   const code=new URLSearchParams(location.search).get('code');
@@ -777,7 +804,7 @@ $('msearch').oninput=renderModels;
 $('mref').onclick=()=>{orAll=[];freeIds=[];fillModels()};
 const _fetch=window.fetch.bind(window);let lastM='';
 window.fetch=async(u,o)=>{
-  if(!(typeof u==='string'&&u.endsWith('/chat/completions')&&API().or))return _fetch(u,o);
+  if(!(typeof u==='string'&&u.endsWith('/chat/completions')&&(API().or||prov==='oak')))return _fetch(u,o);
   let body=JSON.parse(o.body);
   if(body.model==='__auto'||!body.model){if(!freeIds.length)await fillModels();body.model=freeIds[0];
     if(!body.model)throw new Error('Список бесплатных моделей не загрузился — нажмите «Обновить список моделей»')}
@@ -797,6 +824,10 @@ function postState(){
 }
 /* Вошли в конструкторе — ключ сразу появляется и здесь. */
 addEventListener('storage',e=>{
+  if(e.key==='reactor.ai.v1'||e.key==='oakkey'){
+    const ok=sharedOak();
+    if(ok&&ok!==oakKey){oakKey=ok;orAll=[];freeIds=[];log('Ключ One AI API Key получен из настроек «Реактора»');syncProv()}
+  }
   if(e.key!=='reactor.ai.v1'&&e.key!=='orkey')return;
   const k=localStorage.orkey||sharedKey();
   if(!k||k===orKey)return;

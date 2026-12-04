@@ -3,6 +3,7 @@ import {
   AI_PROVIDERS,
   askAi,
   describeAction,
+  listModels,
   loadAiConfig,
   providerById,
   saveAiConfig,
@@ -10,6 +11,7 @@ import {
   type AiConfig,
   type AiProviderId,
   type ChatMessage,
+  type LiveModel,
 } from './ai';
 import {
   OPENROUTER_FREE_MODEL,
@@ -53,6 +55,9 @@ export default function AiPanel({
   const [error, setError] = useState('');
   const [stage, setStage] = useState('');
   const [orBusy, setOrBusy] = useState(false);
+  const [live, setLive] = useState<LiveModel[]>([]);
+  const [liveBusy, setLiveBusy] = useState(false);
+  const [liveTick, setLiveTick] = useState(0);
   const chatRef = useRef<HTMLDivElement | null>(null);
 
   /** Сколько шагов уже применено или пропущено до сообщения с индексом index. */
@@ -64,6 +69,36 @@ export default function AiPanel({
 
   const provider = useMemo(() => providerById(config.provider), [config.provider]);
   const ready = !provider.needsKey || !!config.apiKey.trim();
+
+  // Живой список моделей ключа: OpenRouter, One AI API Key и свой прокси умеют GET /models.
+  const listed =
+    provider.id === 'openrouter' ||
+    provider.id === 'oneaiapikey' ||
+    (provider.id === 'custom' && !!config.baseUrl.trim());
+  const modelOptions = live.length ? live.map((m) => m.id) : provider.models;
+
+  useEffect(() => {
+    if (!listed || (provider.needsKey && !config.apiKey.trim())) {
+      setLive([]);
+      return;
+    }
+    let alive = true;
+    setLiveBusy(true);
+    listModels(config)
+      .then((rows) => {
+        if (alive) setLive(rows);
+      })
+      .catch(() => {
+        if (alive) setLive([]);
+      })
+      .finally(() => {
+        if (alive) setLiveBusy(false);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listed, config.provider, config.apiKey, config.baseUrl, liveTick]);
 
   useEffect(() => {
     saveAiConfig(config);
@@ -323,19 +358,38 @@ export default function AiPanel({
               </label>
             </>
           ) : (
-            <label className="fld">
-              <span>Модель</span>
-              <input
-                list="ai-models"
-                value={config.model}
-                onChange={(e) => patch({ model: e.target.value })}
-              />
-              <datalist id="ai-models">
-                {provider.models.map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
-            </label>
+            <>
+              <label className="fld">
+                <span>Модель</span>
+                <input
+                  list="ai-models"
+                  value={config.model}
+                  onChange={(e) => patch({ model: e.target.value })}
+                />
+                <datalist id="ai-models">
+                  {modelOptions.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+              </label>
+              {listed && (
+                <>
+                  <button
+                    className="mini"
+                    title="Запросить у провайдера модели этого ключа"
+                    onClick={() => setLiveTick((t) => t + 1)}
+                    disabled={liveBusy}
+                  >
+                    {liveBusy ? '…' : '↻'} Список моделей
+                  </button>
+                  {!!live.length && (
+                    <p className="hint">
+                      У ключа: моделей {live.length}, бесплатных {live.filter((m) => m.free).length}
+                    </p>
+                  )}
+                </>
+              )}
+            </>
           )}
           <label className="ai-check">
             <input
