@@ -253,7 +253,7 @@ function libCatalog(){const d=SETS.map(s=>`«${s.name}»=${s.id} (${s.slides.len
   const b=BLOCKS.map(x=>'«'+x.name+'»='+x.id+(x.g==='video'?' (видео, нужен url)':'')).join(', ');
   return '\n[Библиотека — по умолчанию собери презентацию из неё; id бери только отсюда:\nКолоды: '+d+'\nСхемы: '+c+'\nПалитры: '+p+'\nШрифты: '+f+'\nФигуры, узоры и видео: '+b+']'}
 const clean=h=>h.replace(/<script/gi,'<!--').replace(/<\/script>/gi,'-->').replace(/\son\w+\s*=/gi,' data-x=');
-const pageHtml=s=>resolve(`<!doctype html><meta charset=utf-8><style>${BASE_CSS}${theme}${lookCSS()}</style><div class=slide>${s}</div>`);
+const pageHtml=(s,thumb)=>(thumb?resolveThumbs:resolve)(`<!doctype html><meta charset=utf-8><style>${BASE_CSS}${theme}${lookCSS()}</style><div class=slide>${s}</div>`);
 const log=t=>{$('log').textContent+=t+'\n';$('log').scrollTop=1e9};
 function status(t){$('status').textContent=t;postState()}
 
@@ -263,7 +263,7 @@ function render(){
   slides.forEach((s,i)=>{let t=$('s'+i);
     if(!t){t=document.createElement('div');t.className='th';t.id='s'+i;t.innerHTML='<iframe sandbox=""></iframe>';
       t.onclick=()=>{sel=i;pinned=true;render()};$('grid').appendChild(t)}
-    if(shown[i]!==s+theme+(window.__lookStamp||'')){t.firstChild.srcdoc=pageHtml(s);shown[i]=s+theme+(window.__lookStamp||'')}
+    if(shown[i]!==s+theme+(window.__lookStamp||'')){t.firstChild.srcdoc=pageHtml(s,1);shown[i]=s+theme+(window.__lookStamp||'')}
     t.classList.toggle('sel',i===sel)});
   while($('grid').children.length>slides.length)$('grid').lastChild.remove();
   if(sel>=slides.length)sel=slides.length-1;
@@ -518,10 +518,11 @@ let announced={},capQ=Promise.resolve(),cap=null,capFail=false,picked=null,editM
 const resolve=h=>h.replace(/asset:(\d+)/g,(m,i)=>assets[i-1]?assets[i-1].url:'');
 const unresolve=h=>{assets.forEach((a,i)=>{if(h.includes(a.url))h=h.split(a.url).join('asset:'+(i+1))});return h};
 function addAsset(url,o){const a={url,caption:'',...o};assets.push(a);const id=assets.length;
-  const d=document.createElement('div');d.className='as';const im=new Image();im.src=url;im.title='Вставить в слайд';im.onclick=()=>useAsset(id);
+  const d=document.createElement('div');d.className='as';const im=new Image();im.src=url;im.title='Вставить в слайд';im.onclick=()=>useAsset(id);a.im=im;
+  if(!a.thumb)makeThumb(id);
   const inp=document.createElement('input');inp.value=a.caption;inp.placeholder=o.name||'описание для ИИ';inp.oninput=()=>a.caption=inp.value;
   const b=document.createElement('b');b.textContent='asset:'+id+(o.src==='stock'?' (сток)':'');
-  d.append(im,inp,b);$('assets').append(d);a.inp=inp;return id}
+  d.append(im,inp,b);$('assets').append(d);a.inp=inp;savePhotos();return id}
 async function caption(id){const a=assets[id-1];if(capFail||a.caption)return;
   try{if(!cap){status('Загружаю модель описания фото (один раз, ~250 МБ)…');
       const m=await import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2');m.env.allowLocalModels=false;
@@ -1210,6 +1211,16 @@ BLOCKS.push(
   `<div style="font:800 52px/1.05 var(--p-head);letter-spacing:-.03em;text-shadow:0 4px 30px #000b">Заголовок поверх фото</div>`+
   `<div style="font:400 20px/1.4 var(--p-body);opacity:.85;margin-top:10px">Одна строка под заголовком</div></div>`}
 );
+/* ===== v15: миниатюры фото — полноразмерный снимок не грузится в каждый мини-слайд ===== */
+const resolveThumbs=h=>h.replace(/asset:(\d+)/g,(m,i)=>{const a=assets[i-1];return a?(a.thumb||a.url):''});
+async function makeThumb(id){const a=assets[id-1];if(!a||a.thumb||!/^data:image/.test(a.url))return;
+  try{const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=a.url});
+    const k=Math.min(1,480/Math.max(im.width,im.height)),c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+    a.thumb=c.toDataURL('image/jpeg',.72);if(a.im)a.im.src=a.thumb;
+    slides.forEach((s,i)=>{if(s.includes('asset:'+id))shown[i]=''});render()
+  }catch(e){}}
 $('stockgo').onclick=async()=>{const q=($('stockq')?.value||'').trim(),b=$('stockgo');if(!q){log('Напишите, что найти');return}
   const old=b.textContent;b.disabled=true;b.textContent='Ищу…';status('Ищу стоковые фото: '+q);
   try{const raw=await searchImages(q,4);let n=0;try{const r=JSON.parse(raw);n=Array.isArray(r)?r.length:0}catch(e){}
@@ -1327,4 +1338,25 @@ $('libq').oninput=renderLib;
 $('libopen').onclick=()=>{tab('lib');$('settings').classList.remove('open')};
 window.__lookStamp=pal+'|'+font;
 renderLib();renderSes();renderSrc();
+
+/* ===== v15b: фото помнятся — снимки в рамках не теряются после перезагрузки и в «Презентациях» ===== */
+const PH_DB='reactor.photos.v1',PH_KEY='assets';
+let phLoad=Promise.resolve();
+function phOpen(){return new Promise((ok,no)=>{const r=indexedDB.open(PH_DB,1);
+  r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('rows'))d.createObjectStore('rows')};
+  r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+const phRowsOf=()=>assets.map(a=>({url:a.url,name:a.name,w:a.w,h:a.h,src:a.src,caption:a.caption,thumb:a.thumb}));
+function savePhotos(){if(!window.__phReady)return;
+  phLoad=phLoad.then(async()=>{try{const db=await phOpen();
+      await new Promise((ok,no)=>{const tx=db.transaction('rows','readwrite');
+        tx.objectStore('rows').put(phRowsOf(),PH_KEY);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}catch(e){}}).catch(()=>{})}
+(async function loadPhotos(){try{const db=await phOpen();
+    const rows=await new Promise((ok,no)=>{const rq=db.transaction('rows').objectStore('rows').get(PH_KEY);
+      rq.onsuccess=()=>ok(rq.result||[]);rq.onerror=()=>no(rq.error)});
+    for(const r of Array.isArray(rows)?rows:[]){if(!r||typeof r.url!=='string')continue;
+      if(assets.some(a=>a.url===r.url))continue;addAsset(r.url,r)}
+    window.__phReady=true;
+    if(assets.length){shown=[];mainKey='';render();status('Фото восстановлены: '+assets.length)}
+  }catch(e){window.__phReady=true}}
+)();
 </script></body></html>
